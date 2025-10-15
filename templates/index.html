@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Amazon Review Scraper</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Amazon Review Scraper</h1>
+        <form method="POST">
+            <label for="amazon_url">Enter Amazon Product URL:</label>
+            <input type="text" id="amazon_url" name="amazon_url" placeholder="Enter URL here" required>
+            <button type="submit">Scrape Reviews</button>
+        </form>
+        
+        {% if result %}
+        <div class="result">
+            <h2>Scraped Data:</h2>
+            <p>{{ result }}</p>
+        </div>
+        {% endif %}
+    </div>
+</body>
+</html>

@@ -1,0 +1,72 @@
+/* Basic Reset */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f0f8ff;  /* Light blue background */
+    color: #333;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    margin: 0;
+}
+
+.container {
+    background: #fff;
+    padding: 4em;  /* Increased padding to make the form larger */
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    text-align: center;
+    width: 600px;  /* Increased width of the form container */
+    max-width: 90%;  /* Ensures it remains responsive on smaller screens */
+}
+
+h1 {
+    margin-bottom: 30px;
+    color: #007BFF;  /* Blue text for header */
+    font-size: 36px;  /* Larger text size for header */
+}
+
+label {
+    font-size: 20px;  /* Larger label text */
+    margin-bottom: 20px;
+    display: block;
+    color: #007BFF;  /* Blue color for labels */
+}
+
+input[type="text"] {
+    width: 100%;
+    padding: 20px;  /* Increased padding for a larger input field */
+    margin-bottom: 30px;  /* Increased space between fields */
+    border: 2px solid #007BFF;  /* Blue border for the input */
+    border-radius: 8px;
+    font-size: 18px;  /* Larger text for better readability */
+}
+
+button {
+    padding: 20px 40px;  /* Larger button size */
+    border: none;
+    background-color: #007BFF;  /* Blue button background */
+    color: white;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 18px;
+}
+
+button:hover {
+    background-color: #0056b3;  /* Darker blue on hover */
+}
+
+.result {
+    margin-top: 30px;
+    padding: 20px;
+    background-color: #e0f7fa;  /* Light blue background for result box */
+    border-radius: 8px;
+    color: #007BFF;
+    font-size: 18px;
+}
