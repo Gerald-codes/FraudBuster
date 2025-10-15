@@ -1,6 +1,8 @@
 from flask import Flask, render_template, request
 import random  # For generating random scores
 
+
+from scraper import scrape_amazon_reviews
 app = Flask(__name__)
 
 # Home route to render the index page
@@ -9,15 +11,19 @@ def index():
     if request.method == "POST":
         amazon_url = request.form["amazon_url"]
         # Call the scraping function here (we'll add that later)
-        reviews_data = scrape_amazon_reviews(amazon_url)  # Placeholder scraping
+        reviews_data = get_amazon_reviews(amazon_url)  # Placeholder scraping
         fake_reviews_score, relevance_score = score_reviews(reviews_data)
         return render_template("index.html", result={"fake_reviews_score": fake_reviews_score, "relevance_score": relevance_score})
     return render_template("index.html", result=None)
 
-def scrape_amazon_reviews(url):
+def get_amazon_reviews(url):
     # Placeholder function for scraping logic
     # This is where you would add scraping logic for Amazon product reviews
     # For now, we'll just return a list of dummy reviews
+
+    scrape_amazon_reviews(url)
+
+
     return [
         {"review_text": "Great product, really loved it!", "reviewer": "User1"},
         {"review_text": "This is a bot review", "reviewer": "Bot1"},
