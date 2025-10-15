@@ -34,11 +34,12 @@ def scrape_amazon_reviews(url):
     # Extract each review's details
     for review in r['reviews']:
         cleaned_data["reviews"].append({
-            "username": review['username'],
-            "stars": review['stars'],
-            "date": review['date'],
+            "reviewer": review['username'],
+            # "stars": review['stars'],
+            # "date": review['date'],
             "review_text": review['review']
         })
 
     # Print the cleaned data with all reviews
     print(json.dumps(cleaned_data, indent=4))
+    return cleaned_data

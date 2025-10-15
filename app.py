@@ -11,9 +11,9 @@ def index():
     if request.method == "POST":
         amazon_url = request.form["amazon_url"]
         # Call the scraping function here (we'll add that later)
-        reviews_data = get_amazon_reviews(amazon_url)  # Placeholder scraping
-        fake_reviews_score, relevance_score = score_reviews(reviews_data)
-        return render_template("index.html", result={"fake_reviews_score": fake_reviews_score, "relevance_score": relevance_score})
+        product_name,scraped_reviews = get_amazon_reviews(amazon_url)  # Placeholder scraping
+        fake_reviews_score, relevance_score = score_reviews(scraped_reviews)
+        return render_template("index.html", result={"fake_reviews_score": fake_reviews_score, "relevance_score": relevance_score,"product_name": product_name,"reviews":scraped_reviews})
     return render_template("index.html", result=None)
 
 def get_amazon_reviews(url):
@@ -21,16 +21,8 @@ def get_amazon_reviews(url):
     # This is where you would add scraping logic for Amazon product reviews
     # For now, we'll just return a list of dummy reviews
 
-    scrape_amazon_reviews(url)
-
-
-    return [
-        {"review_text": "Great product, really loved it!", "reviewer": "User1"},
-        {"review_text": "This is a bot review", "reviewer": "Bot1"},
-        {"review_text": "Worst purchase ever, totally useless.", "reviewer": "User2"},
-        {"review_text": "Just what I needed, fantastic quality!", "reviewer": "User3"},
-        {"review_text": "This product is amazing. Would buy again!", "reviewer": "Bot2"}
-    ]
+    reviews = scrape_amazon_reviews(url)
+    return reviews['product_name'],reviews['reviews']
 
 def score_reviews(reviews_data):
     """
@@ -40,6 +32,13 @@ def score_reviews(reviews_data):
     """
     fake_reviews_score = 0
     relevance_score = 0
+    reviews_data = [
+        {"review_text": "Great product, really loved it!", "reviewer": "User1"},
+        {"review_text": "This is a bot review", "reviewer": "Bot1"},
+        {"review_text": "Worst purchase ever, totally useless.", "reviewer": "User2"},
+        {"review_text": "Just what I needed, fantastic quality!", "reviewer": "User3"},
+        {"review_text": "This product is amazing. Would buy again!", "reviewer": "Bot2"}
+    ]
     
     # Scoring fake reviews (Machine-generated reviews)
     for review in reviews_data:

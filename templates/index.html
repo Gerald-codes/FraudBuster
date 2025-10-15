@@ -9,18 +9,35 @@
 <body>
     <div class="container">
         <h1>Amazon Review Scraper</h1>
+        
+        <!-- Form Section -->
         <form method="POST">
             <label for="amazon_url">Enter Amazon Product URL:</label>
-            <input type="text" id="amazon_url" name="amazon_url" placeholder="Enter URL here" required>
-            <button type="submit">The Product Reviews are:</button>
+            <input type="text" id="amazon_url" name="amazon_url" 
+                   placeholder="Enter URL here" 
+                   required>
+            <button type="submit">Scrape Reviews</button>
         </form>
-        
+
+        <!-- Results Section -->
         {% if result %}
         <div class="result">
-            <h2>Scraped Data:</h2>
-            <p><strong>Fake Reviews Score:</strong> {{ result.fake_reviews_score }}%</p>
-            <p><strong>Relevance Score:</strong> {{ result.relevance_score }}%</p>
+            {% if result.product_name %}
+            <h2>Product: {{ result.product_name }}</h2>
+            {% endif %}
+
+            <h3>Fake Reviews Score: {{ result.fake_reviews_score }}%</h3>
+            <h3>Relevance Score: {{ result.relevance_score }}%</h3>
+
+            <h3>Reviews:</h3>
+            <ul>
+                {% for review in result.reviews %}
+                    <li><strong>{{ review.reviewer }}:</strong> {{ review.review_text }}</li>
+                {% endfor %}
+            </ul>
         </div>
+        {% elif result.message %}
+            <p>{{ result.message }}</p>
         {% endif %}
     </div>
 </body>
