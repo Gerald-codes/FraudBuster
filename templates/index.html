@@ -12,13 +12,14 @@
         <form method="POST">
             <label for="amazon_url">Enter Amazon Product URL:</label>
             <input type="text" id="amazon_url" name="amazon_url" placeholder="Enter URL here" required>
-            <button type="submit">Scrape Reviews</button>
+            <button type="submit">The Product Reviews are:</button>
         </form>
         
         {% if result %}
         <div class="result">
             <h2>Scraped Data:</h2>
-            <p>{{ result }}</p>
+            <p><strong>Fake Reviews Score:</strong> {{ result.fake_reviews_score }}%</p>
+            <p><strong>Relevance Score:</strong> {{ result.relevance_score }}%</p>
         </div>
         {% endif %}
     </div>
