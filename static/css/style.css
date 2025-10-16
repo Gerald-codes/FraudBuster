@@ -1,86 +1,106 @@
-/* Basic Reset */
-* {
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f4f6f9;
     margin: 0;
     padding: 0;
-    box-sizing: border-box;
 }
 
-html, body {
-    height: 100%; /* Ensure the page takes up full height */
-    overflow: auto; /* Allow scrolling */
-    font-family: Arial, sans-serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start; /* Align content to the top */
-}
-
-/* Container Styling */
 .container {
-    background: #fff;
+    width: 80%;
+    margin: 50px auto;
+    background-color: white;
     padding: 20px;
-    border-radius: 8px;
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-    width: 100%;
-    max-width: 600px; /* Keep the form at a reasonable width */
-    margin-top: 20px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+    border-radius: 10px;
 }
 
-/* Form Styling */
+h1 {
+    text-align: center;
+    font-size: 2.5rem;
+    color: #1E3A8A;  /* Dark blue color */
+}
+
 form {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    margin-bottom: 30px;
 }
 
 label {
-    font-size: 18px;
+    font-size: 1.2rem;
+    color: #1E3A8A;
     margin-bottom: 10px;
 }
 
 input[type="text"] {
-    width: 100%;
-    padding: 15px;
-    margin-bottom: 20px;
-    border: 2px solid #007BFF;
-    border-radius: 8px;
-    font-size: 16px;
+    padding: 10px;
+    width: 60%;
+    font-size: 1rem;
+    border: 2px solid #1E3A8A;
+    border-radius: 5px;
+    margin-bottom: 15px;
+    color: #333;
+}
+
+input[type="text"]:focus {
+    outline: none;
+    border-color: #3B82F6;  /* Lighter blue */
 }
 
 button {
-    padding: 15px 30px;
-    border: none;
-    background-color: #007BFF;
+    padding: 12px 20px;
+    font-size: 1rem;
+    background-color: #1E3A8A;
     color: white;
-    border-radius: 8px;
+    border: none;
+    border-radius: 5px;
     cursor: pointer;
-    font-size: 18px;
+    width: 60%;
 }
 
 button:hover {
-    background-color: #0056b3;
+    background-color: #2563EB;  /* Light blue on hover */
 }
 
-/* Result Section Styling */
-.result {
-    margin-top: 30px;
-    padding: 20px;
-    background-color: #e0f7fa;
-    border-radius: 8px;
-    color: #007BFF;
-    font-size: 18px;
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+    table-layout: fixed;
 }
 
-/* List of Reviews */
-ul {
-    list-style: none;
-    padding-left: 0;
+th, td {
+    padding: 15px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+    word-wrap: break-word;
 }
 
-li {
-    margin-bottom: 10px;
+th {
+    background-color: #f1f1f1;
+    color: #1E3A8A;
 }
 
-strong {
-    color: #007BFF;
+.highlight {
+    color: #ff6600;
+}
+
+.relevance-score {
+    font-weight: bold;
+}
+
+.review-text {
+    font-size: 0.9rem;
+    color: #555;
+}
+
+.reviewer-name {
+    font-weight: bold;
+    color: #333;
+}
+
+.classification {
+    color: #ff5c5c;
+    font-style: italic;
 }

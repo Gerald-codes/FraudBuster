@@ -23,12 +23,14 @@ def scrape_amazon_reviews(url):
 
     payload = {'api_key': '0278f8394e96e90e65f2d7871b6a87ae', 'asin': asin, 'country': 'sg', 'tld': 'sg'}
     r = requests.get('https://api.scraperapi.com/structured/amazon/product', params=payload)
-    print(r.headers['Content-Type'])
+    # print(r.headers['Content-Type'])
+    # print(r.text)
     # Clean the data to extract product name, total reviews, and all individual reviews
     r = r.json()
     cleaned_data = {
         "product_name": r['name'],
-        "total_reviews": r['total_reviews'],
+        #"total_reviews": r['total_reviews'],
+        "feature_bullets":r['feature_bullets'],
         "reviews": []
     }
     # Extract each review's details

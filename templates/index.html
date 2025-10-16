@@ -5,40 +5,113 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Amazon Review Scraper</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 0;
+        }
+
+        .container {
+            width: 80%;
+            margin: 50px auto;
+            background-color: white;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 2.5rem;
+            color: #333;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        th, td {
+            padding: 15px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            background-color: #f1f1f1;
+        }
+
+        .highlight {
+            color: #ff6600;
+        }
+
+        .relevance-score {
+            font-weight: bold;
+        }
+
+        .review-text {
+            font-size: 0.9rem;
+            color: #555;
+        }
+
+        .reviewer-name {
+            font-weight: bold;
+            color: #333;
+        }
+
+        .classification {
+            color: #ff5c5c;
+            font-style: italic;
+        }
+    </style>
 </head>
 <body>
+
     <div class="container">
-        <h1>Amazon Review Scraper</h1>
-        
+        <h1>Fraud Busters</h1>
+
         <!-- Form Section -->
         <form method="POST">
-            <label for="amazon_url">Enter Amazon Product URL:</label>
-            <input type="text" id="amazon_url" name="amazon_url" 
-                   placeholder="Enter URL here" 
-                   required>
+            <label for="amazon_url">Enter Product URL:</label>
+            <input type="text" id="amazon_url" name="amazon_url" placeholder="Enter URL here" required>
             <button type="submit">Scrape Reviews</button>
         </form>
 
         <!-- Results Section -->
         {% if result %}
         <div class="result">
-            {% if result.product_name %}
             <h2>Product: {{ result.product_name }}</h2>
-            {% endif %}
-
-            <h3>Fake Reviews Score: {{ result.fake_reviews_score }}%</h3>
+            <h3>Authentic Reviews Score: {{ result.authentic_reviews_score }}%</h3>
             <h3>Relevance Score: {{ result.relevance_score }}%</h3>
 
             <h3>Reviews:</h3>
-            <ul>
-                {% for review in result.reviews %}
-                    <li><strong>{{ review.reviewer }}:</strong> {{ review.review_text }}</li>
-                {% endfor %}
-            </ul>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Reviewer Name</th>
+                        <th>Classification</th>
+                        <th>Relevance Score</th>
+                        <th>Review</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for review in result.reviews %}
+                    <tr>
+                        <td class="reviewer-name">{{ review.reviewer }}</td>
+                        <td class="classification">{{ review.classification }}</td>
+                        <td class="relevance-score">{{ review.relevance_score  }}%</td>
+                        <td class="review-text">{{ review.review_text }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
         {% elif result.message %}
             <p>{{ result.message }}</p>
         {% endif %}
     </div>
+
 </body>
 </html>
