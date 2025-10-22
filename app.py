@@ -4,7 +4,8 @@ from transformers import BertForSequenceClassification, BertTokenizer
 import torch
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
-
+from redis_helper import get_from_cache, set_in_cache
+import json
 
 from scraper import scrape_amazon_reviews
 app = Flask(__name__)
@@ -16,12 +17,34 @@ tokenizer = BertTokenizer.from_pretrained('./review_classifier_model')
 def index():
     if request.method == "POST":
         amazon_url = request.form["amazon_url"]
-        # Call the scraping function here (we'll add that later)
-        product_name,scraped_reviews,feature_bullets = get_amazon_reviews(amazon_url)  # Placeholder scraping
-        authentic_reviews_score, relevance_score = score_reviews(scraped_reviews,feature_bullets)
-        return render_template("index.html", result={"authentic_reviews_score": authentic_reviews_score, "relevance_score": relevance_score,"product_name": product_name,"reviews":scraped_reviews})
-    return render_template("index.html", result=None)
+         # Check if data exists in Redis first
+        cached_result = get_from_cache(amazon_url)
+        
+        if cached_result:
+            # If data is found in Redis cache, use the cached result
+            result = json.loads(cached_result)  # Deserialize JSON string back to dictionary
+            print("result found: using cached result")
+            return render_template("index.html", result=result)
+        else:
+            # If not in cache, call the scraping function here(we'll add that later)
+            product_name, scraped_reviews, feature_bullets = get_amazon_reviews(amazon_url)  # Placeholder scraping
+            authentic_reviews_score, relevance_score = score_reviews(scraped_reviews, feature_bullets)
+           
+            # Prepare the result to render
+            result = {
+                "authentic_reviews_score": authentic_reviews_score,
+                "relevance_score": relevance_score,
+                "product_name": product_name,
+                "reviews": scraped_reviews
+            }
 
+            # Store the result in Redis cache with an expiration time (TTL)
+            set_in_cache(amazon_url, result, ttl=3600)  # Cache for 1 hour
+            
+            return render_template("index.html", result=result)
+
+    return render_template("index.html", result=None)
+     
 def get_amazon_reviews(url):
     #  function for scraping logic
 
