@@ -30,6 +30,22 @@ RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. scraper.p
 COPY mongo_store.proto .
 RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. mongo_store.proto
 
+# Copy proto file and generate gRPC code
+COPY scraper.proto .
+RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. scraper.proto
+
+# Copy proto file and generate gRPC code
+COPY mongo_store.proto .
+RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. mongo_store.proto
+
+# Copy proto file and generate gRPC code
+COPY scraper.proto .
+RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. scraper.proto
+
+# Copy proto file and generate gRPC code
+COPY mongo_store.proto .
+RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. mongo_store.proto
+
 # Copy application files
 COPY app_grpc.py .
 COPY redis_helper.py .
