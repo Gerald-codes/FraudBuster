@@ -1,120 +1,162 @@
+# =============================================
+# FILE: app_grpc.py  (Flask CLIENT)
+# =============================================
 from flask import Flask, render_template, request
 import grpc
-import review_classifier_pb2
-import review_classifier_pb2_grpc
-import relevance_scorer_pb2
-import relevance_scorer_pb2_grpc
-from redis_helper import get_from_cache, set_in_cache
 import json
 import os
-from scraper import scrape_amazon_reviews
+
+# --- protos
+import review_classifier_pb2
+import review_classifier_pb2_grpc
+import scraper_pb2
+import scraper_pb2_grpc
+import mongo_store_pb2
+import mongo_store_pb2_grpc
+import relevance_scorer_pb2
+import relevance_scorer_pb2_grpc
+
+from redis_helper import get_from_cache, set_in_cache
 
 app = Flask(__name__)
 
-# gRPC connection settings
-REVIEW_SERVICE_HOST= os.getenv('REVIEW_SERVICE_HOST', 'localhost')
+# ---------------- gRPC endpoints (all connections centralized here) ----------------
+REVIEW_SERVICE_HOST = os.getenv('REVIEW_SERVICE_HOST', 'localhost')
 REVIEW_SERVICE_PORT = os.getenv('REVIEW_SERVICE_PORT', '50051')
-
+SCRAPER_SERVICE_HOST = os.getenv('SCRAPER_SERVICE_HOST', 'localhost')
+SCRAPER_SERVICE_PORT = os.getenv('SCRAPER_SERVICE_PORT', '50053')
 RELEVANCE_SERVICE_HOST = os.getenv('RELEVANCE_SERVICE_HOST', 'localhost')
 RELEVANCE_SERVICE_PORT = os.getenv('RELEVANCE_SERVICE_PORT', '50052')
+DB_SERVICE_HOST = os.getenv('DATABASE_SERVICE_HOST', 'localhost')
+DB_SERVICE_PORT = os.getenv('DATABASE_SERVICE_PORT', '50054')
 
-def get_grpc_channel():
-    """Create a gRPC channel to the BERT service"""
+
+def ch_review():
     return grpc.insecure_channel(f'{REVIEW_SERVICE_HOST}:{REVIEW_SERVICE_PORT}')
 
-def get_relevance_grpc_channel():
-    """Create a gRPC channel to the relevance scorer service"""
+def ch_scraper():
+    return grpc.insecure_channel(f'{SCRAPER_SERVICE_HOST}:{SCRAPER_SERVICE_PORT}')
+
+def ch_relevance():
     return grpc.insecure_channel(f'{RELEVANCE_SERVICE_HOST}:{RELEVANCE_SERVICE_PORT}')
+
+def ch_db():
+    return grpc.insecure_channel(f'{DB_SERVICE_HOST}:{DB_SERVICE_PORT}')
+
+# -----------------------------------------------------------------------------------
 
 @app.route("/", methods=["GET", "POST"])
 def index():
     if request.method == "POST":
         amazon_url = request.form["amazon_url"]
-        
-        # Check if data exists in Redis first
+
         cached_result = get_from_cache(amazon_url)
-        
         if cached_result:
             result = json.loads(cached_result)
-            print("Result found: using cached result")
             return render_template("index.html", result=result)
-        else:
-            # If not in cache, scrape and process
-            product_name, scraped_reviews, feature_bullets = get_amazon_reviews(amazon_url)
-            authentic_reviews_score, relevance_score = score_reviews(scraped_reviews, feature_bullets)
-           
-            result = {
-                "authentic_reviews_score": authentic_reviews_score,
-                "relevance_score": relevance_score,
-                "product_name": product_name,
-                "reviews": scraped_reviews
-            }
 
-            # Store the result in Redis cache
-            set_in_cache(amazon_url, result, ttl=3600)
-            
-            return render_template("index.html", result=result)
+        # (1) Scrape via scraper gRPC — inbound-only service
+        product_name, reviews, feature_bullets = get_amazon_reviews(amazon_url)
+
+        # (2) Persist via mongo_store gRPC
+        push_result = push_reviews_to_db(reviews, product_name, amazon_url)
+        # push_result contains counts; not strictly needed for UI
+
+        # (3) Score
+        authentic_reviews_score, relevance_score = score_reviews(reviews, feature_bullets)
+
+        result = {
+            "authentic_reviews_score": authentic_reviews_score,
+            "relevance_score": relevance_score,
+            "product_name": product_name,
+            "reviews": reviews,
+        }
+        set_in_cache(amazon_url, result, ttl=3600)
+
+        #suppose to check local DB if cannot find review in caches
+        return render_template("index.html", result=result)
 
     return render_template("index.html", result=None)
 
-def get_amazon_reviews(url):
-    """Scrape Amazon reviews"""
-    reviews = scrape_amazon_reviews(url)
-    return reviews['product_name'], reviews['reviews'], reviews['feature_bullets']
 
-def classify_fake_review(review_text):
-    """Classify review using gRPC call to BERT service"""
+def get_amazon_reviews(url: str):
+    """Call ScraperService.ScrapeAndStore (which now only scrapes) and return product_name, reviews, feature_bullets."""
+    with ch_scraper() as channel:
+        stub = scraper_pb2_grpc.ScraperServiceStub(channel)
+        resp = stub.ScrapeAndStore(scraper_pb2.ScrapeRequest(url=url))
+        # Map to plain dicts for local processing
+        reviews = [{
+            "asin": r.asin,
+            "product_name": r.product_name,
+            "reviewer_name": r.reviewer_name,
+            "review_text": r.review_text,
+            "url": r.url,
+        } for r in resp.reviews]
+        return resp.product_name, reviews, list(resp.feature_bullets)
+
+
+def push_reviews_to_db(reviews, product_name: str, url: str):
+    """Send reviews to mongo_store over gRPC from the client layer (centralized here)."""
+    # Convert to the DB service's ReviewData messages
+    # Expecting fields: asin, product_name, reviewer_name, review_text, url
+    with ch_db() as channel:
+        stub = mongo_store_pb2_grpc.ReviewDatabaseStub(channel)
+        msgs = []
+        for r in reviews:
+            msgs.append(mongo_store_pb2.ReviewData(
+                asin=r.get("asin", ""),
+                product_name=product_name or r.get("product_name", ""),
+                reviewer_name=r.get("reviewer_name", ""),
+                review_text=r.get("review_text", ""),
+                url=url,
+            ))
+        if not msgs:
+            return {"success": True, "matched": 0, "modified": 0, "upserted": 0, "error": "nothing to write"}
+        resp = stub.SaveReviews(mongo_store_pb2.SaveReviewsRequest(reviews=msgs))
+        return {"success": resp.success, "matched": resp.matched, "modified": resp.modified, "upserted": resp.upserted, "error": resp.error}
+
+
+def classify_fake_review(review_text: str) -> str:
     try:
-        with get_grpc_channel() as channel:
+        with ch_review() as channel:
             stub = review_classifier_pb2_grpc.ReviewClassifierStub(channel)
-            request = review_classifier_pb2.ReviewRequest(review_text=review_text)
-            response = stub.ClassifyReview(request)
-            return response.classification
-    except grpc.RpcError as e:
-        print(f"gRPC error: {e.code()}: {e.details()}")
-        return 'Unknown'  # Fallback if service is unavailable
+            resp = stub.ClassifyReview(review_classifier_pb2.ReviewRequest(review_text=review_text))
+            return resp.classification
+    except grpc.RpcError:
+        return 'Unknown'
+
+
+def calculate_relevance_score(review_text, feature_bullets):
+    try:
+        with ch_relevance() as channel:
+            stub = relevance_scorer_pb2_grpc.RelevanceScorerStub(channel)
+            resp = stub.CalculateRelevance(relevance_scorer_pb2.RelevanceRequest(review_text=review_text, feature_bullets=feature_bullets))
+            return resp.relevance_score
+    except grpc.RpcError:
+        return 0.0
+
 
 def score_reviews(reviews, feature_bullets):
-    """Score reviews for authenticity and relevance"""
     total_relevance_score = 0
     original_reviews = 0
     total_reviews = len(reviews)
-    
+
     for review in reviews:
         review_text = review['review_text']
-        
-        # Classify using gRPC
         review['classification'] = classify_fake_review(review_text)
-        
         if review['classification'] == 'Original':
             original_reviews += 1
-        
-        # Calculate relevance score using gRPC
         relevance_score = calculate_relevance_score(review_text, feature_bullets) * 100
         review['relevance_score'] = round(relevance_score, 2)
         total_relevance_score += relevance_score
 
-    # Calculate scores
     authentic_reviews_score = (original_reviews / total_reviews) * 100 if total_reviews > 0 else 0
     average_relevance_score = total_relevance_score / total_reviews if total_reviews > 0 else 0
-
     return round(authentic_reviews_score, 2), round(average_relevance_score, 2)
 
 
-def calculate_relevance_score(review_text, feature_bullets):
-    """Calculate relevance using gRPC call to relevance service"""
-    try:
-        with get_relevance_grpc_channel() as channel:
-            stub = relevance_scorer_pb2_grpc.RelevanceScorerStub(channel)
-            request = relevance_scorer_pb2.RelevanceRequest(
-                review_text=review_text,
-                feature_bullets=feature_bullets
-            )
-            response = stub.CalculateRelevance(request)
-            return response.relevance_score
-    except grpc.RpcError as e:
-        print(f"gRPC error: {e.code()}: {e.details()}")
-        return 0.0  # Fallback
-
 if __name__ == "__main__":
     app.run(host='0.0.0.0', port=5000, debug=True)
+
+
+

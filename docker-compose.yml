@@ -7,6 +7,7 @@ services:
     networks:
       - app-network
 
+  # --- gRPC services you already had ---
   review-classifier:
     build: ./review-classifier
     container_name: review-container
@@ -21,10 +22,51 @@ services:
     build: ./relevance-scorer
     container_name: relevance-scorer
     ports:
-      - "50052:50052"
+      - "50052:50052"    # keep as-is
     networks:
       - app-network
 
+  # --- New: MongoDB database ---
+  mongo:
+    image: mongo:7
+    container_name: mongo
+    ports:
+      - "27017:27017"
+    networks:
+      - app-network
+    volumes:
+      - mongo-data:/data/db
+
+  # --- New: MongoDB gRPC writer (inbound-only) ---
+  mongo_store:
+    build: ./mongo_store
+    container_name: mongo-store
+    environment:
+      - DATABASE_SERVICE_HOST=0.0.0.0
+      - DATABASE_SERVICE_PORT=50054   # api layer that talks to mongodb     
+      - MONGO_URI=mongodb://mongo:27017
+      - MONGO_DB=reviews_db
+    ports:
+      - "50054:50054"
+    networks:
+      - app-network
+    depends_on:
+      - mongo
+
+  # --- New: Scraper gRPC (inbound-only) ---
+  scraper:
+    build: ./scraper
+    container_name: scraper
+    environment:
+      - SCRAPER_SERVICE_HOST=0.0.0.0
+      - SCRAPER_SERVICE_PORT=50053
+
+    ports:
+      - "50053:50053"
+    networks:
+      - app-network
+
+  # --- Flask client (centralizes all gRPC calls) ---
   flask-app:
     build: ./flask-app
     container_name: flask-app
@@ -33,17 +75,32 @@ services:
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+
       - REVIEW_SERVICE_HOST=review-classifier
       - REVIEW_SERVICE_PORT=50051
+
       - RELEVANCE_SERVICE_HOST=relevance-scorer
       - RELEVANCE_SERVICE_PORT=50052
+
+      # NEW: point Flask to the new services
+      - SCRAPER_SERVICE_HOST=scraper
+      - SCRAPER_SERVICE_PORT=50053
+      # (mongo_store) on a gRPC port for requests from your Flask app, then writes to the mongo database internally
+      - DATABASE_SERVICE_HOST=mongo_store 
+      - DATABASE_SERVICE_PORT=50054
     networks:
       - app-network
     depends_on:
       - redis
       - review-classifier
       - relevance-scorer
+      - scraper
+      - mongo_store
 
 networks:
   app-network:
     driver: bridge
+
+volumes:
+  mongo-data:
+
