@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   redis:
     image: redis:latest
@@ -19,6 +17,14 @@ services:
     depends_on:
       - redis
 
+  relevance-scorer:
+    build: ./relevance-scorer
+    container_name: relevance-scorer
+    ports:
+      - "50052:50052"
+    networks:
+      - app-network
+
   flask-app:
     build: ./flask-app
     container_name: flask-app
@@ -29,11 +35,14 @@ services:
       - REDIS_PORT=6379
       - REVIEW_SERVICE_HOST=review-classifier
       - REVIEW_SERVICE_PORT=50051
+      - RELEVANCE_SERVICE_HOST=relevance-scorer
+      - RELEVANCE_SERVICE_PORT=50052
     networks:
       - app-network
     depends_on:
       - redis
       - review-classifier
+      - relevance-scorer
 
 networks:
   app-network:

@@ -18,6 +18,10 @@ RUN pip install --no-cache-dir -r requirements-flask.txt
 COPY review_classifier.proto .
 RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. review_classifier.proto
 
+# Copy proto file and generate gRPC code
+COPY relevance_scorer.proto .
+RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. relevance_scorer.proto
+
 # Copy application files
 COPY app_grpc.py .
 COPY redis_helper.py .
