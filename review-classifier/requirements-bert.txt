@@ -1,0 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.9.0
+transformers==4.30.2
+grpcio
+grpcio-tools

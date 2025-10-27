@@ -1,9 +1,12 @@
 # redis_helper.py
 import redis
 import json
+import os
 
+redis_host = os.getenv('REDIS_HOST', 'redis')
+redis_port = int(os.getenv('REDIS_PORT', 6379))
 # Setup Redis connection
-redis_client = redis.StrictRedis(host='localhost', port=6379, db=0, decode_responses=True)
+redis_client = redis.StrictRedis(host='redis', port=6379, db=0, decode_responses=True)
 
 # Function to check if data exists in the cache
 def get_from_cache(key):
