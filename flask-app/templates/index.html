@@ -402,7 +402,7 @@
                 <tbody>
                     {% for review in result.reviews %}
                     <tr>
-                        <td class="reviewer-name">{{ review.author or review.reviewer }}</td>
+                        <td class="reviewer-name">{{ review.reviewer_name }}</td>
                         <td>
                             <span class="classification {{ 'original' if review.classification == 'Original' else 'machine-generated' }}">
                                 {{ review.classification }}

@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package scraper;
+
+// Each review (names aligned to Python code)
+message ReviewData {
+  string asin          = 1;
+  string product_name  = 2;
+  string reviewer_name = 3;
+  string review_text   = 4;
+  string url           = 5;
+  string date          = 6; // optional, if you keep it from the API
+}
+
+// Request to scrape a given Amazon product page URL
+message ScrapeRequest {
+  string url = 1;
+}
+
+// Response returns scraped product meta + filtered reviews (Singapore-only handled server-side)
+message ScrapeResponse {
+  bool success                 = 1;
+  string error                 = 2;
+  string asin                  = 3;
+  string product_name          = 4;
+  repeated string feature_bullets = 5;
+  repeated ReviewData reviews  = 6;
+
+  // kept for backward-compat; scraper server will return zeros
+  int32 matched                = 7;
+  int32 modified               = 8;
+  int32 upserted               = 9;
+}
+
+service ScraperService {
+  // Name kept for backward compatibility with your existing client code
+  rpc ScrapeAndStore(ScrapeRequest) returns (ScrapeResponse);
+}
+
