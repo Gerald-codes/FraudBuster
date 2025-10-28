@@ -53,8 +53,10 @@ def index():
         cached_result = get_from_cache(amazon_url)
         if cached_result:
             result = json.loads(cached_result)
+            print(f"cache result found! {result}")
             return render_template("index.html", result=result)
 
+        print("no result found in cache")
         # (1) Scrape via scraper gRPC — inbound-only service
         product_name, reviews, feature_bullets = get_amazon_reviews(amazon_url)
 
@@ -77,7 +79,6 @@ def index():
         return render_template("index.html", result=result)
 
     return render_template("index.html", result=None)
-
 
 def get_amazon_reviews(url: str):
     """Call ScraperService.ScrapeAndStore (which now only scrapes) and return product_name, reviews, feature_bullets."""
