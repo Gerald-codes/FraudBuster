@@ -30,6 +30,9 @@ message ScrapeResponse {
   int32 matched                = 7;
   int32 modified               = 8;
   int32 upserted               = 9;
+
+  float  average_rating        = 10;
+  int32  total_reviews         = 11;
 }
 
 service ScraperService {

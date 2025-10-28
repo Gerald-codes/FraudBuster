@@ -20,6 +20,8 @@ import os
 import re
 import time
 import requests
+import json
+
 from concurrent import futures
 
 import grpc
@@ -39,8 +41,14 @@ def scrape_amazon_reviews(url: str):
     r.raise_for_status()
     data = r.json()
 
+    # average_rating = data.get("average_rating", 0)
+    # total_reviews = data.get("total_reviews", 0)
+    # print(average_rating, total_reviews)
+
     cleaned = {
         "asin": asin or "",
+        "average_rating": data.get("average_rating", 0),
+        "total_reviews": data.get("total_reviews", 0),
         "product_name": data.get("name") or "",
         "feature_bullets": data.get("feature_bullets", []) or [],
         "url": url,
@@ -71,7 +79,7 @@ class ScraperService(scraper_pb2_grpc.ScraperServiceServicer):
                 asin=cleaned["asin"],
                 product_name=cleaned["product_name"],
                 reviewer_name=r["reviewer_name"],
-                review_text=r["review_text"],
+                review_text=r["review_text"][:-9],
                 url=cleaned["url"],
             ) for r in cleaned["reviews"]
         ]
@@ -81,6 +89,8 @@ class ScraperService(scraper_pb2_grpc.ScraperServiceServicer):
             asin=cleaned["asin"],
             product_name=cleaned["product_name"],
             feature_bullets=cleaned["feature_bullets"],
+            average_rating=cleaned["average_rating"],
+            total_reviews=cleaned["total_reviews"],
             reviews=review_msgs,
             matched=0,
             modified=0,
