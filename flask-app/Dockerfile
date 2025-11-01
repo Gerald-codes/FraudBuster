@@ -48,6 +48,7 @@ RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. mongo_sto
 
 # Copy application files
 COPY app_grpc.py .
+COPY review_recommendation.py .
 COPY redis_helper.py .
 COPY templates/ ./templates/
 COPY static/ ./static/

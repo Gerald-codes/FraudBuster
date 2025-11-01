@@ -17,7 +17,7 @@ import relevance_scorer_pb2
 import relevance_scorer_pb2_grpc
 
 from redis_helper import get_from_cache, set_in_cache
-
+from review_recommendation import calculate_enhanced_recommendation
 app = Flask(__name__)
 
 # ---------------- gRPC endpoints (all connections centralized here) ----------------
@@ -58,7 +58,7 @@ def index():
 
         print("no result found in cache")
         # (1) Scrape via scraper gRPC — inbound-only service
-        product_name, reviews, feature_bullets = get_amazon_reviews(amazon_url)
+        product_name, reviews, feature_bullets,total_reviews,average_rating = get_amazon_reviews(amazon_url)
 
         # (2) Persist via mongo_store gRPC
         push_result = push_reviews_to_db(reviews, product_name, amazon_url)
@@ -66,15 +66,20 @@ def index():
 
         # (3) Score
         authentic_reviews_score, relevance_score = score_reviews(reviews, feature_bullets)
+        recommendation_result = calculate_enhanced_recommendation(authentic_reviews_score,relevance_score,average_rating,len(reviews),total_reviews)
 
         result = {
             "authentic_reviews_score": authentic_reviews_score,
             "relevance_score": relevance_score,
             "product_name": product_name,
             "reviews": reviews,
+            "recommendation": recommendation_result,  # Add this
+            "total_reviews": total_reviews,           # Add this
+            "average_rating": average_rating         # Add this
         }
-        set_in_cache(amazon_url, result, ttl=3600)
-
+        # Only cache if there are reviews
+        if reviews and len(reviews) > 0:
+            set_in_cache(amazon_url, result, ttl=3600)
         #suppose to check local DB if cannot find review in caches
         return render_template("index.html", result=result)
 
@@ -93,7 +98,7 @@ def get_amazon_reviews(url: str):
             "review_text": r.review_text,
             "url": r.url,
         } for r in resp.reviews]
-        return resp.product_name, reviews, list(resp.feature_bullets)
+        return resp.product_name, reviews, list(resp.feature_bullets),resp.total_reviews,resp.average_rating
 
 
 def push_reviews_to_db(reviews, product_name: str, url: str):
