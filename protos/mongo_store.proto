@@ -1,0 +1,180 @@
+syntax = "proto3";
+
+package mongo_store;
+
+// ==================== Messages ====================
+
+// Individual Review Message (Simplified)
+message ReviewData {
+    string asin = 1;
+    string product_name = 2;
+    string reviewer_name = 3;
+    string review_text = 4;
+    string url = 5;
+    
+    // AI Analysis Scores (only what you need)
+    string authenticity = 6;        // "Original" or "Machine-Generated"
+    double relevance_score = 7;     // 0.0-1.0
+}
+message ReviewDataResult {
+    string asin = 1;
+    string product_name = 2;
+    string reviewer_name = 3;
+    string review_text = 4;
+    string url = 5;
+    
+    // AI Analysis Scores (only what you need)
+    string authenticity = 6;        // "Original" or "Machine-Generated"
+    double relevance_score = 7;     // 0.0-1.0
+    string scraped_at = 8;
+}
+// Recommendation Breakdown
+message RecommendationBreakdown {
+    double authenticity = 1;
+    double relevance = 2;
+    double rating = 3;
+    double volume = 4;
+    
+    // Max points
+    message MaxPoints {
+        int32 authenticity = 1;
+        int32 relevance = 2;
+        int32 rating = 3;
+        int32 volume = 4;
+    }
+    MaxPoints max_points = 5;
+    
+    // Weights
+    message Weights {
+        double authenticity = 1;
+        double relevance = 2;
+        double rating = 3;
+        double volume = 4;
+    }
+    Weights weights = 6;
+    
+    // Contributions
+    double authenticity_contribution = 7;
+    double relevance_contribution = 8;
+    double rating_contribution = 9;
+    double volume_boost = 10;
+    double confidence_multiplier = 11;
+}
+
+// Risk Level
+message RiskLevel {
+    string level = 1;
+    string icon = 2;
+}
+
+// Recommendation Result (matches your return dict)
+message RecommendationResult {
+    double score = 1;
+    string action = 2;
+    string recommendation = 3;
+    RiskLevel risk_level = 4;
+    string emoji = 5;
+    string color = 6;
+    string message = 7;
+    double overall_score = 8;
+    string confidence = 9;
+    string volume_credibility = 10;
+    repeated string insights = 11;
+    repeated string adjustments = 12;
+    RecommendationBreakdown breakdown = 13;
+}
+
+// Product Analysis
+message ProductAnalysis {
+    string asin = 1;
+    string product_name = 2;
+    string url = 3;
+    
+    // Amazon Metadata
+    double amazon_rating = 4;
+    int32 amazon_total_reviews = 5;
+    repeated string feature_bullets = 6;
+    
+    // Analysis Results
+    int32 reviews_analyzed = 7;
+    double authentic_percentage = 8;
+    double average_relevance_score = 9;
+    
+    // Recommendation
+    RecommendationResult recommendation = 10;
+}
+message ProductAnalysisResult {
+    string asin = 1;
+    string product_name = 2;
+    string url = 3;
+    
+    // Amazon Metadata
+    double amazon_rating = 4;
+    int32 amazon_total_reviews = 5;
+    repeated string feature_bullets = 6;
+    
+    // Analysis Results
+    int32 reviews_analyzed = 7;
+    double authentic_percentage = 8;
+    double average_relevance_score = 9;
+    
+    // Recommendation
+    RecommendationResult recommendation = 10;
+    string last_analyzed_at = 11;
+}
+// ==================== Requests/Responses ====================
+
+message SaveReviewsRequest {
+    repeated ReviewData reviews = 1;
+}
+
+message SaveReviewsResponse {
+    bool success = 1;
+    string error = 2;
+    int32 matched = 3;
+    int32 modified = 4;
+    int32 upserted = 5;
+}
+
+message SaveProductAnalysisRequest {
+    ProductAnalysis product = 1;
+}
+
+message SaveProductAnalysisResponse {
+    bool success = 1;
+    string error = 2;
+    bool is_new = 3;
+}
+
+// Get Product by ASIN
+message GetProductRequest {
+    string asin = 1;
+}
+
+message GetProductResponse {
+    bool found = 1;
+    ProductAnalysisResult product = 2;
+}
+
+// Get Reviews by ASIN
+message GetReviewsRequest {
+    string asin = 1;
+    int32 limit = 2;  // Optional limit (default 100)
+}
+
+message GetReviewsResponse {
+    repeated ReviewDataResult reviews = 1;
+    int32 total_count = 2;
+}
+
+// ==================== Service ====================
+
+service ReviewDatabase {
+    // Save operations
+    rpc SaveReviews(SaveReviewsRequest) returns (SaveReviewsResponse);
+    rpc SaveProductAnalysis(SaveProductAnalysisRequest) returns (SaveProductAnalysisResponse);
+    
+    // Query operations
+    rpc GetProduct(GetProductRequest) returns (GetProductResponse);
+    rpc GetReviews(GetReviewsRequest) returns (GetReviewsResponse);
+}

@@ -7,26 +7,32 @@ services:
     networks:
       - app-network
 
-  # --- gRPC services you already had ---
+  # --- gRPC services ---
   review-classifier:
-    build: ./review-classifier
+    build:
+      context: .
+      dockerfile: review-classifier/Dockerfile
     container_name: review-container
     ports:
       - "50051:50051"
+    environment:
+      - PYTHONUNBUFFERED=1
     networks:
       - app-network
-    depends_on:
-      - redis
 
   relevance-scorer:
-    build: ./relevance-scorer
+    build:
+      context: .
+      dockerfile: relevance-scorer/Dockerfile
     container_name: relevance-scorer
     ports:
-      - "50052:50052"    # keep as-is
+      - "50052:50052"
+    environment:
+      - PYTHONUNBUFFERED=1
     networks:
       - app-network
 
-  # --- New: MongoDB database ---
+  # --- MongoDB database ---
   mongo:
     image: mongo:7
     container_name: mongo
@@ -37,13 +43,16 @@ services:
     volumes:
       - mongo-data:/data/db
 
-  # --- New: MongoDB gRPC writer (inbound-only) ---
-  mongo_store:
-    build: ./mongo_store
+  # --- MongoDB gRPC writer service ---
+  mongo-store:
+    build:
+      context: .
+      dockerfile: mongo-store/Dockerfile
     container_name: mongo-store
     environment:
+      - PYTHONUNBUFFERED=1
       - DATABASE_SERVICE_HOST=0.0.0.0
-      - DATABASE_SERVICE_PORT=50054   # api layer that talks to mongodb     
+      - DATABASE_SERVICE_PORT=50054
       - MONGO_URI=mongodb://mongo:27017
       - MONGO_DB=reviews_db
     ports:
@@ -53,43 +62,64 @@ services:
     depends_on:
       - mongo
 
-  # --- New: Scraper gRPC (inbound-only) ---
+  # --- Scraper gRPC service ---
   scraper:
-    build: ./scraper
+    build:
+      context: .
+      dockerfile: scraper/Dockerfile
     container_name: scraper
     environment:
+      - PYTHONUNBUFFERED=1
       - SCRAPER_SERVICE_HOST=0.0.0.0
       - SCRAPER_SERVICE_PORT=50053
-
     ports:
       - "50053:50053"
     networks:
       - app-network
 
-  # --- Flask client (centralizes all gRPC calls) ---
+  # --- Flask client ---
   flask-app:
-    build: ./flask-app
+    build:
+      context: .
+      dockerfile: flask-app/Dockerfile
     container_name: flask-app
     ports:
       - "5000:5000"
     environment:
+      - PYTHONUNBUFFERED=1
       - REDIS_HOST=redis
       - REDIS_PORT=6379
-
       - REVIEW_SERVICE_HOST=review-classifier
       - REVIEW_SERVICE_PORT=50051
-
       - RELEVANCE_SERVICE_HOST=relevance-scorer
       - RELEVANCE_SERVICE_PORT=50052
-
-      # NEW: point Flask to the new services
       - SCRAPER_SERVICE_HOST=scraper
       - SCRAPER_SERVICE_PORT=50053
-      
-      # (mongo_store) on a gRPC port for requests from your Flask app, then writes to the mongo database internally
-      - DATABASE_SERVICE_HOST=mongo_store
+      - DATABASE_SERVICE_HOST=mongo-store
       - DATABASE_SERVICE_PORT=50054
+    networks:
+      - app-network
+    depends_on:
+      - scheduler
 
+  # --- Scheduler service ---
+  scheduler:
+    build:
+      context: .
+      dockerfile: scheduler/Dockerfile
+    container_name: scheduler
+    environment:
+      - PYTHONUNBUFFERED=1
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REVIEW_SERVICE_HOST=review-classifier
+      - REVIEW_SERVICE_PORT=50051
+      - RELEVANCE_SERVICE_HOST=relevance-scorer
+      - RELEVANCE_SERVICE_PORT=50052
+      - SCRAPER_SERVICE_HOST=scraper
+      - SCRAPER_SERVICE_PORT=50053
+      - DATABASE_SERVICE_HOST=mongo-store
+      - DATABASE_SERVICE_PORT=50054
     networks:
       - app-network
     depends_on:
@@ -97,7 +127,8 @@ services:
       - review-classifier
       - relevance-scorer
       - scraper
-      - mongo_store
+      - mongo-store
+    restart: unless-stopped
 
 networks:
   app-network:
@@ -105,4 +136,3 @@ networks:
 
 volumes:
   mongo-data:
-

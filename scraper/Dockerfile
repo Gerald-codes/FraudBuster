@@ -9,14 +9,14 @@ RUN apt-get update && \
     apt-get install -y gcc build-essential && \
     rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt /app/
+COPY scraper/requirements.txt /app/
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
 # Copy proto file and generate gRPC code
-COPY scraper.proto .
+COPY protos/scraper.proto .
 RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. scraper.proto
 
-COPY . /app/
+COPY scraper/scraper.py .
 
 EXPOSE 50053 
 

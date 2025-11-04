@@ -5,6 +5,7 @@ from flask import Flask, render_template, request
 import grpc
 import json
 import os
+import re
 
 # --- protos
 import review_classifier_pb2
@@ -15,8 +16,8 @@ import mongo_store_pb2
 import mongo_store_pb2_grpc
 import relevance_scorer_pb2
 import relevance_scorer_pb2_grpc
-
-from redis_helper import get_from_cache, set_in_cache
+from datetime import datetime, timedelta
+from redis_helper import get_from_cache, set_in_cache,get_recent_products
 from review_recommendation import calculate_enhanced_recommendation
 app = Flask(__name__)
 
@@ -45,8 +46,10 @@ def ch_db():
 
 # -----------------------------------------------------------------------------------
 
+
 @app.route("/", methods=["GET", "POST"])
 def index():
+    top_products = get_recent_products()
     if request.method == "POST":
         amazon_url = request.form["amazon_url"]
 
@@ -57,11 +60,23 @@ def index():
             return render_template("index.html", result=result)
 
         print("no result found in cache")
-        # (1) Scrape via scraper gRPC — inbound-only service
-        product_name, reviews, feature_bullets,total_reviews,average_rating = get_amazon_reviews(amazon_url)
+        asin = extract_asin_from_url(amazon_url)
+        print(f"[LOOKUP] Checking database for ASIN: {asin}", flush=True)
+        
+        # Step 3: Check database
+        db_result = get_from_database(asin)
+        if db_result:
+            print(f"[DATABASE] Found existing analysis for ASIN: {asin}", flush=True)
+            # Cache the database result for faster future lookups
+            return render_template("index.html", result=db_result)
+        
 
-        # (2) Persist via mongo_store gRPC
-        push_result = push_reviews_to_db(reviews, product_name, amazon_url)
+        
+        print(f"[DATABASE] No existing analysis found, starting scrape...", flush=True)
+        
+        # (1) Scrape via scraper gRPC — inbound-only service
+        product_name, reviews, feature_bullets,total_reviews,average_rating,asin = get_amazon_reviews(amazon_url)
+
         # push_result contains counts; not strictly needed for UI
 
         # (3) Score
@@ -77,13 +92,18 @@ def index():
             "total_reviews": total_reviews,           # Add this
             "average_rating": average_rating         # Add this
         }
-        # Only cache if there are reviews
-        if reviews and len(reviews) > 0:
-            set_in_cache(amazon_url, result, ttl=3600)
-        #suppose to check local DB if cannot find review in caches
+        # After building result dict
+        print(f"[DEBUG] Total reviews in result: {len(result['reviews'])}", flush=True)
+        print(f"[DEBUG] Sample review: {result['reviews'][0] if result['reviews'] else 'NONE'}", flush=True)
+        print(f"[DEBUG] ASIN: {asin}", flush=True)
+        db_result = save_analysis_to_db(asin,amazon_url, feature_bullets, result)
+        if db_result["success"]:
+            print(f"[SUCCESS] Saved {db_result['reviews_saved']} reviews to database")
+        else:
+            print(f"[WARNING] Database save failed: {db_result.get('error')}")
         return render_template("index.html", result=result)
 
-    return render_template("index.html", result=None)
+    return render_template("index.html", result=None,top_products=top_products)
 
 def get_amazon_reviews(url: str):
     """Call ScraperService.ScrapeAndStore (which now only scrapes) and return product_name, reviews, feature_bullets."""
@@ -98,29 +118,230 @@ def get_amazon_reviews(url: str):
             "review_text": r.review_text,
             "url": r.url,
         } for r in resp.reviews]
-        return resp.product_name, reviews, list(resp.feature_bullets),resp.total_reviews,resp.average_rating
+        return resp.product_name, reviews, list(resp.feature_bullets),resp.total_reviews,resp.average_rating,resp.asin
 
-
-def push_reviews_to_db(reviews, product_name: str, url: str):
-    """Send reviews to mongo_store over gRPC from the client layer (centralized here)."""
-    # Convert to the DB service's ReviewData messages
-    # Expecting fields: asin, product_name, reviewer_name, review_text, url
-    with ch_db() as channel:
-        stub = mongo_store_pb2_grpc.ReviewDatabaseStub(channel)
-        msgs = []
-        for r in reviews:
-            msgs.append(mongo_store_pb2.ReviewData(
-                asin=r.get("asin", ""),
-                product_name=product_name or r.get("product_name", ""),
-                reviewer_name=r.get("reviewer_name", ""),
-                review_text=r.get("review_text", ""),
-                url=url,
-            ))
-        if not msgs:
-            return {"success": True, "matched": 0, "modified": 0, "upserted": 0, "error": "nothing to write"}
-        resp = stub.SaveReviews(mongo_store_pb2.SaveReviewsRequest(reviews=msgs))
-        return {"success": resp.success, "matched": resp.matched, "modified": resp.modified, "upserted": resp.upserted, "error": resp.error}
-
+def get_from_database(asin):
+    """
+    Retrieve product analysis from database by ASIN.
+    Returns result dict if found, None if not found.
+    """
+    if not asin:
+        print("[DATABASE] No ASIN provided", flush=True)
+        return None
+    
+    try:
+        with ch_db() as channel:
+            stub = mongo_store_pb2_grpc.ReviewDatabaseStub(channel)
+            
+            # Get product from database
+            product_resp = stub.GetProduct(
+                mongo_store_pb2.GetProductRequest(asin=asin)
+            )
+            
+            if not product_resp.found:
+                print(f"[DATABASE] Product {asin} not found", flush=True)
+                return None
+            
+            # Get reviews for this product
+            reviews_resp = stub.GetReviews(
+                mongo_store_pb2.GetReviewsRequest(asin=asin, limit=100)
+            )
+            
+            print(f"[DATABASE] Found product and {reviews_resp.total_count} reviews", flush=True)
+            
+            # Convert protobuf to result dict format
+            p = product_resp.product
+            rec = p.recommendation
+            if is_data_stale(p.last_analyzed_at):
+                print(f"[CACHE] Data is stale (>5min), re-scraping...")
+                return False
+            
+            result = {
+                "authentic_reviews_score": p.authentic_percentage,
+                "relevance_score": p.average_relevance_score,
+                "product_name": p.product_name,
+                "reviews": [
+                    {
+                        "reviewer_name": r.reviewer_name,
+                        "review_text": r.review_text,
+                        "classification": r.authenticity,
+                        "relevance_score": r.relevance_score * 100  # Convert back to percentage
+                    }
+                    for r in reviews_resp.reviews
+                ],
+                "recommendation": {
+                    "score": rec.score,
+                    "action": rec.action,
+                    "recommendation": rec.recommendation,
+                    "risk_level": {
+                        "level": rec.risk_level.level,
+                        "icon": rec.risk_level.icon
+                    },
+                    "emoji": rec.emoji,
+                    "color": rec.color,
+                    "message": rec.message,
+                    "overall_score": rec.overall_score,
+                    "confidence": rec.confidence,
+                    "volume_credibility": rec.volume_credibility,
+                    "insights": list(rec.insights),
+                    "adjustments": list(rec.adjustments),
+                    "breakdown": {
+                        "authenticity": rec.breakdown.authenticity,
+                        "relevance": rec.breakdown.relevance,
+                        "rating": rec.breakdown.rating,
+                        "volume": rec.breakdown.volume,
+                        "max_points": {
+                            "authenticity": rec.breakdown.max_points.authenticity,
+                            "relevance": rec.breakdown.max_points.relevance,
+                            "rating": rec.breakdown.max_points.rating,
+                            "volume": rec.breakdown.max_points.volume
+                        },
+                        "weights": {
+                            "authenticity": rec.breakdown.weights.authenticity,
+                            "relevance": rec.breakdown.weights.relevance,
+                            "rating": rec.breakdown.weights.rating,
+                            "volume": rec.breakdown.weights.volume
+                        },
+                        "authenticity_contribution": rec.breakdown.authenticity_contribution,
+                        "relevance_contribution": rec.breakdown.relevance_contribution,
+                        "rating_contribution": rec.breakdown.rating_contribution,
+                        "volume_boost": rec.breakdown.volume_boost,
+                        "confidence_multiplier": rec.breakdown.confidence_multiplier
+                    }
+                },
+                "total_reviews": p.amazon_total_reviews,
+                "average_rating": p.amazon_rating
+            }
+            
+            return result
+            
+    except grpc.RpcError as e:
+        print(f"[DATABASE ERROR] gRPC error: {e.code()} - {e.details()}", flush=True)
+        return None
+    except Exception as e:
+        print(f"[DATABASE ERROR] {str(e)}", flush=True)
+        import traceback
+        traceback.print_exc()
+        return None
+    
+def save_analysis_to_db(asin, amazon_url, feature_bullets, result):
+    """
+    Save analysis results to MongoDB via gRPC.
+    
+    Args:
+        asin: Product ASIN
+        amazon_url: Product URL
+        feature_bullets: List of product features
+        result: The result dict containing all analysis data
+    
+    Returns:
+        dict: Response with success status
+    """
+    try:
+        with ch_db() as channel:
+            stub = mongo_store_pb2_grpc.ReviewDatabaseStub(channel)
+            
+            # 1. Save individual reviews
+            review_messages = []
+            for review in result["reviews"]:
+                review_messages.append(mongo_store_pb2.ReviewData(
+                    asin=asin,
+                    product_name=result["product_name"],
+                    reviewer_name=review["reviewer_name"],
+                    review_text=review["review_text"],
+                    url=amazon_url,
+                    authenticity=review["classification"],
+                    relevance_score=review["relevance_score"] / 100  # Convert to 0-1
+                ))
+            
+            reviews_resp = stub.SaveReviews(
+                mongo_store_pb2.SaveReviewsRequest(reviews=review_messages)
+            )
+            print(f"[DB] Saved reviews: {reviews_resp.upserted} new, {reviews_resp.modified} updated")
+            
+         # 2. Save product analysis
+            rec = result["recommendation"]
+            bd = rec["breakdown"]
+            # Build nested protobuf messages
+            max_points = mongo_store_pb2.RecommendationBreakdown.MaxPoints(
+                **bd["max_points"]
+            )
+            
+            weights = mongo_store_pb2.RecommendationBreakdown.Weights(
+                **bd["weights"]
+            )
+            
+            breakdown = mongo_store_pb2.RecommendationBreakdown(
+                authenticity=bd["authenticity"],
+                relevance=bd["relevance"],
+                rating=bd["rating"],
+                volume=bd["volume"],
+                max_points=max_points,
+                weights=weights,
+                authenticity_contribution=bd["authenticity_contribution"],
+                relevance_contribution=bd["relevance_contribution"],
+                rating_contribution=bd["rating_contribution"],
+                volume_boost=bd["volume_boost"],
+                confidence_multiplier=bd["confidence_multiplier"]
+            )
+            
+            risk_level = mongo_store_pb2.RiskLevel(
+                level=rec["risk_level"]["level"],
+                icon=rec["risk_level"]["icon"]
+            )
+            
+            recommendation = mongo_store_pb2.RecommendationResult(
+                score=rec["score"],
+                action=rec["action"],
+                recommendation=rec["recommendation"],
+                risk_level=risk_level,
+                emoji=rec["emoji"],
+                color=rec["color"],
+                message=rec["message"],
+                overall_score=rec["overall_score"],
+                confidence=rec["confidence"],
+                volume_credibility=rec["volume_credibility"],
+                insights=rec["insights"],
+                adjustments=rec["adjustments"],
+                breakdown=breakdown
+            )
+            
+            product_msg = mongo_store_pb2.ProductAnalysis(
+                asin=asin,
+                product_name=result["product_name"],
+                url=amazon_url,
+                amazon_rating=result["average_rating"],
+                amazon_total_reviews=result["total_reviews"],
+                feature_bullets=feature_bullets,
+                reviews_analyzed=len(result["reviews"]),
+                authentic_percentage=result["authentic_reviews_score"],
+                average_relevance_score=result["relevance_score"],
+                recommendation=recommendation
+            )
+            
+            product_resp = stub.SaveProductAnalysis(
+                mongo_store_pb2.SaveProductAnalysisRequest(product=product_msg)
+            )
+            print(f"[DB] Saved product: new={product_resp.is_new}, success={product_resp.success}")
+            
+            return {
+                "success": True,
+                "reviews_saved": reviews_resp.upserted + reviews_resp.modified,
+                "product_is_new": product_resp.is_new
+            }
+            
+    except grpc.RpcError as e:
+        print(f"[DB ERROR] gRPC error: {e.code()} - {e.details()}")
+        return {
+            "success": False,
+            "error": f"Database error: {e.details()}"
+        }
+    except Exception as e:
+        print(f"[DB ERROR] Unexpected error: {str(e)}")
+        return {
+            "success": False,
+            "error": f"Unexpected error: {str(e)}"
+        }
 
 def classify_fake_review(review_text: str) -> str:
     try:
@@ -160,6 +381,28 @@ def score_reviews(reviews, feature_bullets):
     average_relevance_score = total_relevance_score / total_reviews if total_reviews > 0 else 0
     return round(authentic_reviews_score, 2), round(average_relevance_score, 2)
 
+def extract_asin_from_url(url: str):
+    m = re.search(r"/dp/([A-Za-z0-9]{10})", url)
+    return m.group(1) if m else None
+
+
+def is_data_stale(last_analyzed_at_str, max_age_minutes=5):
+    """Check if data is older than specified minutes"""
+    if not last_analyzed_at_str:
+        return True  # No timestamp = stale
+    
+    try:
+        # Parse ISO format timestamp
+        last_analyzed = datetime.fromisoformat(last_analyzed_at_str.replace('Z', '+00:00'))
+        now = datetime.utcnow()
+        age = now - last_analyzed
+        
+        is_stale = age > timedelta(minutes=max_age_minutes)
+        print(f"[STALE CHECK] Last analyzed: {last_analyzed_at_str}, Age: {age}, Stale: {is_stale}", flush=True)
+        return is_stale
+    except Exception as e:
+        print(f"[STALE CHECK] Error parsing date: {e}", flush=True)
+        return True  # If error, consider it stale
 
 if __name__ == "__main__":
     app.run(host='0.0.0.0', port=5000, debug=True)

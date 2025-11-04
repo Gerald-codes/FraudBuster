@@ -8,17 +8,17 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements
-COPY requirements-relevance-scorer.txt .
+COPY relevance-scorer/requirements-relevance-scorer.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements-relevance-scorer.txt 
 
 # Copy proto file and generate gRPC code
-COPY relevance_scorer.proto .
+COPY protos/relevance_scorer.proto .
 RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. relevance_scorer.proto
 
 # Copy the service code
-COPY relevance_scorer.py .
+COPY relevance-scorer/relevance_scorer.py .
 
 # Expose gRPC port
 EXPOSE 50052

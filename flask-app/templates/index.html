@@ -4,594 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fraud Busters - Amazon Review Analyzer</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f4f6f9;
-            min-height: 100vh;
-            padding: 20px;
-        }
-
-        .container {
-            max-width: 1200px;
-            margin: 50px auto;
-            background-color: white;
-            padding: 40px;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-            border-radius: 10px;
-        }
-
-        h1 {
-            text-align: center;
-            font-size: 2.5rem;
-            color: #333;
-            margin-bottom: 10px;
-        }
-
-        .subtitle {
-            text-align: center;
-            color: #666;
-            margin-bottom: 30px;
-            font-size: 1.1em;
-        }
-
-        /* Form Styles */
-        form {
-            margin-bottom: 30px;
-            background: #f9f9f9;
-            padding: 25px;
-            border-radius: 8px;
-            border: 1px solid #e0e0e0;
-        }
-
-        label {
-            display: block;
-            margin-bottom: 10px;
-            color: #333;
-            font-weight: 600;
-            font-size: 1.1em;
-        }
-
-        input[type="text"] {
-            width: 100%;
-            padding: 15px;
-            border: 2px solid #ddd;
-            border-radius: 6px;
-            font-size: 16px;
-            transition: all 0.3s;
-        }
-
-        input[type="text"]:focus {
-            outline: none;
-            border-color: #ff6600;
-            box-shadow: 0 0 0 3px rgba(255, 102, 0, 0.1);
-        }
-
-        button[type="submit"] {
-            width: 100%;
-            margin-top: 15px;
-            padding: 15px;
-            background: #ff6600;
-            color: white;
-            border: none;
-            border-radius: 6px;
-            font-size: 18px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-
-        button[type="submit"]:hover {
-            background: #e55a00;
-            transform: translateY(-2px);
-            box-shadow: 0 5px 15px rgba(255, 102, 0, 0.3);
-        }
-
-        button[type="submit"]:active {
-            transform: translateY(0);
-        }
-
-        /* Loading Screen */
-        .loading-overlay {
-            display: none;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.85);
-            z-index: 9999;
-            justify-content: center;
-            align-items: center;
-        }
-
-        .loading-overlay.active {
-            display: flex;
-        }
-
-        .loading-content {
-            text-align: center;
-            color: white;
-        }
-
-        .spinner {
-            width: 80px;
-            height: 80px;
-            margin: 0 auto 30px;
-            border: 8px solid rgba(255, 255, 255, 0.2);
-            border-top: 8px solid #ff6600;
-            border-radius: 50%;
-            animation: spin 1s linear infinite;
-        }
-
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-
-        .loading-text {
-            font-size: 24px;
-            font-weight: 600;
-            margin-bottom: 10px;
-        }
-
-        .loading-subtext {
-            font-size: 16px;
-            color: rgba(255, 255, 255, 0.8);
-        }
-
-        .progress-steps {
-            margin-top: 30px;
-            text-align: left;
-            max-width: 400px;
-        }
-
-        .step {
-            display: flex;
-            align-items: center;
-            margin-bottom: 15px;
-            padding: 12px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 8px;
-            opacity: 0.5;
-            transition: all 0.3s;
-        }
-
-        .step.active {
-            opacity: 1;
-            background: rgba(255, 102, 0, 0.2);
-        }
-
-        .step.completed {
-            opacity: 1;
-            background: rgba(76, 175, 80, 0.2);
-        }
-
-        .step-icon {
-            width: 32px;
-            height: 32px;
-            border-radius: 50%;
-            background: rgba(255, 255, 255, 0.3);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-right: 15px;
-            font-size: 16px;
-            font-weight: bold;
-        }
-
-        .step.active .step-icon {
-            background: #ff6600;
-            animation: pulse 1.5s ease-in-out infinite;
-        }
-
-        .step.completed .step-icon {
-            background: #4caf50;
-        }
-
-        @keyframes pulse {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.1); }
-        }
-
-        .step-text {
-            font-size: 15px;
-        }
-
-        /* Results Section */
-        .result {
-            margin-top: 30px;
-        }
-
-        .product-name {
-            background: #f9f9f9;
-            padding: 20px;
-            border-radius: 8px;
-            margin-bottom: 25px;
-            border-left: 4px solid #ff6600;
-        }
-
-        .product-name h2 {
-            color: #333;
-            font-size: 1.5em;
-            margin: 0;
-        }
-
-        /* Recommendation Banner */
-        .recommendation-banner {
-            padding: 30px;
-            border-radius: 12px;
-            margin-bottom: 30px;
-            text-align: center;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
-            animation: slideIn 0.5s ease-out;
-        }
-
-        @keyframes slideIn {
-            from {
-                opacity: 0;
-                transform: translateY(-20px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        .recommendation-banner.success {
-            background: linear-gradient(135deg, #4caf50 0%, #45a049 100%);
-            color: white;
-        }
-
-        .recommendation-banner.warning {
-            background: linear-gradient(135deg, #ffa726 0%, #fb8c00 100%);
-            color: white;
-        }
-
-        .recommendation-banner.danger {
-            background: linear-gradient(135deg, #ef5350 0%, #e53935 100%);
-            color: white;
-        }
-
-        .recommendation-emoji {
-            font-size: 60px;
-            margin-bottom: 15px;
-            display: block;
-        }
-
-        .recommendation-action {
-            font-size: 32px;
-            font-weight: bold;
-            margin-bottom: 10px;
-            text-transform: uppercase;
-            letter-spacing: 2px;
-        }
-
-        .recommendation-message {
-            font-size: 18px;
-            margin-bottom: 15px;
-            opacity: 0.95;
-        }
-
-        .recommendation-score {
-            font-size: 48px;
-            font-weight: bold;
-            margin: 20px 0;
-        }
-
-        .recommendation-confidence {
-            font-size: 16px;
-            opacity: 0.9;
-            font-weight: 600;
-        }
-
-        /* Risk Badge */
-        .risk-badge {
-            display: inline-block;
-            padding: 8px 20px;
-            border-radius: 20px;
-            font-size: 14px;
-            font-weight: 600;
-            margin-top: 10px;
-            background: rgba(255, 255, 255, 0.2);
-        }
-
-        .score-cards {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 20px;
-            margin-bottom: 30px;
-        }
-
-        .score-card {
-            background: white;
-            border: 2px solid #e0e0e0;
-            padding: 25px;
-            border-radius: 10px;
-            text-align: center;
-            transition: all 0.3s;
-        }
-
-        .score-card:hover {
-            border-color: #ff6600;
-            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
-            transform: translateY(-5px);
-        }
-
-        .score-card h3 {
-            font-size: 13px;
-            color: #666;
-            margin-bottom: 10px;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        .score-card .score {
-            font-size: 36px;
-            font-weight: bold;
-            color: #ff6600;
-            margin-bottom: 5px;
-        }
-
-        .score-card p {
-            color: #999;
-            font-size: 13px;
-        }
-
-        /* Insights Section */
-        .insights-section {
-            background: #f9f9f9;
-            padding: 25px;
-            border-radius: 10px;
-            margin-bottom: 30px;
-            border-left: 4px solid #ff6600;
-        }
-
-        .insights-section h3 {
-            color: #333;
-            margin-bottom: 20px;
-            font-size: 1.3em;
-        }
-
-        .insight-item {
-            padding: 12px 15px;
-            margin-bottom: 10px;
-            background: white;
-            border-radius: 6px;
-            border-left: 3px solid #ddd;
-            font-size: 15px;
-            display: flex;
-            align-items: center;
-            transition: all 0.2s;
-        }
-
-        .insight-item:hover {
-            transform: translateX(5px);
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-        }
-
-        .insight-item.positive {
-            border-left-color: #4caf50;
-            color: #2e7d32;
-        }
-
-        .insight-item.warning {
-            border-left-color: #ff9800;
-            color: #e65100;
-        }
-
-        .insight-item.critical {
-            border-left-color: #f44336;
-            color: #c62828;
-            font-weight: 600;
-        }
-
-        /* Breakdown Section */
-        .breakdown-section {
-            background: white;
-            padding: 25px;
-            border-radius: 10px;
-            margin-bottom: 30px;
-            border: 2px solid #e0e0e0;
-        }
-
-        .breakdown-section h3 {
-            color: #333;
-            margin-bottom: 20px;
-        }
-
-        .breakdown-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 15px;
-            margin-bottom: 15px;
-            background: #f9f9f9;
-            border-radius: 8px;
-        }
-
-        .breakdown-label {
-            font-weight: 600;
-            color: #555;
-            font-size: 15px;
-        }
-
-        .breakdown-value {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .breakdown-score {
-            font-size: 24px;
-            font-weight: bold;
-            color: #ff6600;
-        }
-
-        .breakdown-weight {
-            font-size: 13px;
-            color: #999;
-            background: white;
-            padding: 4px 10px;
-            border-radius: 12px;
-        }
-
-        .breakdown-bar {
-            flex: 1;
-            height: 8px;
-            background: #e0e0e0;
-            border-radius: 4px;
-            overflow: hidden;
-            margin: 0 15px;
-        }
-
-        .breakdown-bar-fill {
-            height: 100%;
-            background: linear-gradient(90deg, #ff6600, #ff8c00);
-            transition: width 1s ease-out;
-        }
-
-        /* Adjustments Section */
-        .adjustments-section {
-            background: #fff9e6;
-            padding: 25px;
-            border-radius: 10px;
-            margin-bottom: 30px;
-            border: 2px solid #ffe082;
-        }
-
-        .adjustments-section h3 {
-            color: #333;
-            margin-bottom: 15px;
-        }
-
-        .adjustment-item {
-            padding: 10px 15px;
-            margin-bottom: 8px;
-            background: white;
-            border-radius: 6px;
-            font-size: 14px;
-        }
-
-        /* Table Styles */
-        h3 {
-            color: #333;
-            margin-bottom: 15px;
-            font-size: 1.3em;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
-            background: white;
-        }
-
-        thead {
-            background: #f1f1f1;
-        }
-
-        th {
-            padding: 15px;
-            text-align: left;
-            border-bottom: 2px solid #ddd;
-            font-weight: 600;
-            color: #333;
-        }
-
-        td {
-            padding: 15px;
-            text-align: left;
-            border-bottom: 1px solid #eee;
-            vertical-align: top;
-        }
-
-        tbody tr:hover {
-            background: #f9f9f9;
-        }
-
-        .reviewer-name {
-            font-weight: 600;
-            color: #333;
-        }
-
-        .classification {
-            padding: 5px 12px;
-            border-radius: 20px;
-            font-size: 13px;
-            font-weight: 600;
-            display: inline-block;
-        }
-
-        .classification.original {
-            background: #e8f5e9;
-            color: #2e7d32;
-        }
-
-        .classification.machine-generated {
-            background: #ffebee;
-            color: #c62828;
-        }
-
-        .relevance-score {
-            font-weight: bold;
-            color: #ff6600;
-        }
-
-        .review-text {
-            font-size: 0.95rem;
-            color: #555;
-            line-height: 1.6;
-        }
-
-        /* Responsive */
-        @media (max-width: 768px) {
-            .container {
-                padding: 20px;
-                margin: 20px auto;
-            }
-
-            h1 {
-                font-size: 2rem;
-            }
-
-            .recommendation-action {
-                font-size: 24px;
-            }
-
-            .recommendation-score {
-                font-size: 36px;
-            }
-
-            .score-cards {
-                grid-template-columns: 1fr;
-            }
-
-            table {
-                font-size: 14px;
-            }
-
-            th, td {
-                padding: 10px;
-            }
-
-            .breakdown-item {
-                flex-direction: column;
-                align-items: flex-start;
-            }
-
-            .breakdown-bar {
-                width: 100%;
-                margin: 10px 0;
-            }
-        }
-    </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
 
@@ -599,12 +12,118 @@
         <h1>Fraud Busters</h1>
         <p class="subtitle">Detect fake reviews and analyze product authenticity</p>
 
+        <!-- NEW: How It Works Section -->
+        <div class="how-it-works">
+            <h2>🤖 How Our AI Analysis Works</h2>
+            
+            <div class="ai-models-grid">
+                <div class="model-card">
+                    <h3>
+                        <span class="model-icon">🧠</span>
+                        AI Model #1: Authenticity Detection
+                    </h3>
+                    <p><strong>BERT-based Classifier</strong></p>
+                    <p>Analyzes review text patterns to classify whether each review is:</p>
+                    <ul>
+                        <li><strong>Original:</strong> Written by genuine customers</li>
+                        <li><strong>Machine-Generated:</strong> Created by AI or bots</li>
+                    </ul>
+                    <p style="margin-top: 10px;">Our model examines linguistic patterns, writing style, and authenticity markers to detect fake reviews.</p>
+                </div>
+
+                <div class="model-card">
+                    <h3>
+                        <span class="model-icon">🎯</span>
+                        AI Model #2: Relevance Scoring
+                    </h3>
+                    <p><strong>TF-IDF Similarity Analysis</strong></p>
+                    <p>Calculates how relevant each review is to the actual product features by:</p>
+                    <ul>
+                        <li>Comparing review content with product description</li>
+                        <li>Identifying keyword matches</li>
+                        <li>Scoring relevance from 0-100%</li>
+                    </ul>
+                    <p style="margin-top: 10px;">This helps filter out irrelevant or off-topic reviews that don't actually discuss the product.</p>
+                </div>
+            </div>
+
+            <div class="decision-factors">
+                <h3>📊 Our Recommendation System</h3>
+                <div class="factors-list">
+                    <div class="factor-badge">
+                        <span class="icon">✓</span>
+                        <span><strong>Authenticity:</strong> % genuine reviews</span>
+                    </div>
+                    <div class="factor-badge">
+                        <span class="icon">🎯</span>
+                        <span><strong>Relevance:</strong> On-topic score</span>
+                    </div>
+                    <div class="factor-badge">
+                        <span class="icon">⭐</span>
+                        <span><strong>Rating:</strong> Overall star rating</span>
+                    </div>
+                    <div class="factor-badge">
+                        <span class="icon">📈</span>
+                        <span><strong>Volume:</strong> Review count</span>
+                    </div>
+                </div>
+                <p class="summary">
+                    We combine all these factors using a weighted algorithm to give you a <strong>clear Buy/Don't Buy recommendation</strong>, 
+                    helping you make informed purchasing decisions based on trustworthy review analysis.
+                </p>
+            </div>
+        </div>
+
         <!-- Form Section -->
         <form method="POST" id="analyzerForm">
             <label for="amazon_url">Enter Amazon Product URL:</label>
             <input type="text" id="amazon_url" name="amazon_url" placeholder="https://www.amazon.sg/product/dp/..." required>
             <button type="submit">Analyze Reviews</button>
         </form>
+
+        <!-- NEW: Top 5 Products Section -->
+        {% if top_products %}
+        <div class="top-products-section">
+            <h2>📦 Top 5 Products in Electronics</h2>
+            <p class="section-subtitle">Recently analyzed products - click to view full analysis</p>
+            
+            <div class="products-grid">
+                {% for product in top_products %}
+                <div class="product-card {{ product.recommendation.color }}" onclick="viewProduct('{{ product.url }}')">
+                    <div class="product-image">
+                        <img src="https://placehold.co/300x300/2c3e50/ffffff?text=Electronics" alt="{{ product.product_name }}" />
+                        <div class="product-badge {{ product.recommendation.color }}">
+                            <span>{{ product.recommendation.emoji }}</span>
+                        </div>
+                    </div>                    <h3 class="product-name">{{ product.product_name[:50] }}{% if product.product_name|length > 50 %}...{% endif %}</h3>
+                    
+                    <div class="product-stats">
+                        <div class="stat">
+                            <span class="stat-label">Score</span>
+                            <span class="stat-value">{{ product.recommendation.overall_score }}/100</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">Rating</span>
+                            <span class="stat-value">{{ product.average_rating|round(1) }}★</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">Authentic</span>
+                            <span class="stat-value">{{ product.authentic_reviews_score|round(0)|int }}%</span>
+                        </div>
+                    </div>
+                    
+                    <div class="product-action">
+                        <span class="action-badge">{{ product.recommendation.action }}</span>
+                    </div>
+                    
+                    <div class="view-product-btn">
+                        Click to View Full Analysis
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
 
         <!-- Results Section -->
         {% if result %}
@@ -671,7 +190,6 @@
                 <div class="breakdown-item">
                     <div class="breakdown-label">Authenticity</div>
                     <div class="breakdown-bar">
-                        <!-- FIX: Calculate percentage based on score/max -->
                         <div class="breakdown-bar-fill" style="width: {{ (result.recommendation.breakdown.authenticity / result.recommendation.breakdown.max_points.authenticity * 100)|round(1) }}%"></div>
                     </div>
                     <div class="breakdown-value">
@@ -791,6 +309,14 @@
     </div>
 
     <script>
+        // NEW: Function to view product - submits form with URL
+        function viewProduct(url) {
+            // Set the URL in the input field
+            document.getElementById('amazon_url').value = url;
+            // Submit the form
+            document.getElementById('analyzerForm').submit();
+        }
+
         // Form submission with loading screen
         document.getElementById('analyzerForm').addEventListener('submit', function(e) {
             const loadingOverlay = document.getElementById('loadingOverlay');

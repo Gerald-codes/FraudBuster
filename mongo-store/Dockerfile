@@ -14,17 +14,17 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # Copy requirements (replace requirements.txt with your file if different)
-COPY requirements.txt /app/
+COPY mongo-store/requirements.txt /app/
 
 # Install Python dependencies
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
 # Copy proto file and generate gRPC code
-COPY mongo_store.proto .
+COPY protos/mongo_store.proto .
 RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. mongo_store.proto
 
 # Copy the rest of the code
-COPY . /app/
+COPY mongo-store/mongo_store.py /app/
 
 # Expose the port your gRPC server listens on
 EXPOSE 50052
