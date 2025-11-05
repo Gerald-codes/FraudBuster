@@ -1,0 +1,209 @@
+---
+# Redis Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: fraud-buster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+      - name: redis
+        image: redis:latest
+        ports:
+        - containerPort: 6379
+---
+# MongoDB Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongo
+  namespace: fraud-buster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongo
+  template:
+    metadata:
+      labels:
+        app: mongo
+    spec:
+      containers:
+      - name: mongo
+        image: mongo:7
+        ports:
+        - containerPort: 27017
+        volumeMounts:
+        - name: mongo-storage
+          mountPath: /data/db
+      volumes:
+      - name: mongo-storage
+        persistentVolumeClaim:
+          claimName: mongo-pvc
+---
+# Review Classifier Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: review-classifier
+  namespace: fraud-buster
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: review-classifier
+  template:
+    metadata:
+      labels:
+        app: review-classifier
+    spec:
+      containers:
+      - name: review-classifier
+        image: caffeinatedkong/review-classifier:latest
+        ports:
+        - containerPort: 50051
+        envFrom:
+        - configMapRef:
+            name: app-config
+---
+# Relevance Scorer Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relevance-scorer
+  namespace: fraud-buster
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: relevance-scorer
+  template:
+    metadata:
+      labels:
+        app: relevance-scorer
+    spec:
+      containers:
+      - name: relevance-scorer
+        image: caffeinatedkong/relevance-scorer:latest
+        ports:
+        - containerPort: 50052
+        envFrom:
+        - configMapRef:
+            name: app-config
+---
+# Scraper Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scraper
+  namespace: fraud-buster
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: scraper
+  template:
+    metadata:
+      labels:
+        app: scraper
+    spec:
+      containers:
+      - name: scraper
+        image: caffeinatedkong/scraper:latest
+        ports:
+        - containerPort: 50053
+        env:
+        - name: SCRAPER_SERVICE_HOST
+          value: "0.0.0.0"
+        - name: SCRAPER_SERVICE_PORT
+          value: "50053"
+        envFrom:
+        - configMapRef:
+            name: app-config
+---
+# Mongo Store Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongo-store
+  namespace: fraud-buster
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mongo-store
+  template:
+    metadata:
+      labels:
+        app: mongo-store
+    spec:
+      containers:
+      - name: mongo-store
+        image: caffeinatedkong/mongo-store:latest
+        ports:
+        - containerPort: 50054
+        env:
+        - name: DATABASE_SERVICE_HOST
+          value: "0.0.0.0"
+        - name: DATABASE_SERVICE_PORT
+          value: "50054"
+        envFrom:
+        - configMapRef:
+            name: app-config
+---
+# Scheduler Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scheduler
+  namespace: fraud-buster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scheduler
+  template:
+    metadata:
+      labels:
+        app: scheduler
+    spec:
+      containers:
+      - name: scheduler
+        image: caffeinatedkong/scheduler:latest
+        envFrom:
+        - configMapRef:
+            name: app-config
+---
+# Flask App Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flask-app
+  namespace: fraud-buster
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: flask-app
+  template:
+    metadata:
+      labels:
+        app: flask-app
+    spec:
+      containers:
+      - name: flask-app
+        image: caffeinatedkong/flask-app:latest
+        ports:
+        - containerPort: 5000
+        envFrom:
+        - configMapRef:
+            name: app-config

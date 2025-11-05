@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: fraud-buster
+data:
+  REDIS_HOST: "redis"
+  REDIS_PORT: "6379"
+  REVIEW_SERVICE_HOST: "review-classifier"
+  REVIEW_SERVICE_PORT: "50051"
+  RELEVANCE_SERVICE_HOST: "relevance-scorer"
+  RELEVANCE_SERVICE_PORT: "50052"
+  SCRAPER_SERVICE_HOST: "scraper"
+  SCRAPER_SERVICE_PORT: "50053"
+  DATABASE_SERVICE_HOST: "mongo-store"
+  DATABASE_SERVICE_PORT: "50054"
+  MONGO_URI: "mongodb://mongo:27017"
+  MONGO_DB: "reviews_db"
+  PYTHONUNBUFFERED: "1"

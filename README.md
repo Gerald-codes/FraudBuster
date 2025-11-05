@@ -1,66 +1,137 @@
+# FraudBuster - Local Kubernetes Setup (Minikube Ingress Addon)
 
-# README
+This README shows you how to run and develop the FraudBuster project on a local Kubernetes cluster using **Minikube's built-in ingress addon**—no Helm required. These steps ensure your app is reachable at `fraudbuster.local` via browser and APIs, regardless of your OS or Docker driver.
 
-## Overview
+***
 
-This repository contains scripts for deploying a machine learning model using **Amazon SageMaker**. The main script is `sage-maker.py`, which uses **Hugging Face** to deploy a model for inference. The inference script, `inference.py`, handles the prediction logic on the SageMaker endpoint.
+## 🚀 Quick Start for Cloning & Running
 
-## Prerequisites
-
-Before running the script, you must configure your AWS credentials. Here's how to do that:
-
-### 1. **AWS Credentials Configuration**
-
-To authenticate with AWS services, you'll need to configure your **AWS Access Key ID** and **AWS Secret Access Key**. You can do this in two ways:
-
-#### Option 1: Using AWS CLI
-If you have AWS CLI installed, you can configure your credentials by running:
-
-```bash
-aws configure
+### 1. **Clone the Repository & Login to Docker Hub**
+```sh
+git clone <your-repo-url>
+cd Fraud-Buster
+docker login
 ```
 
-This command will prompt you to enter your **AWS Access Key ID**, **AWS Secret Access Key**, **Region**, and **Output format**.
-
-#### Option 2: Manually Setting Credentials
-You can also set the environment variables directly in your terminal:
-
-```bash
-export AWS_ACCESS_KEY_ID="your-access-key-id"
-export AWS_SECRET_ACCESS_KEY="your-secret-access-key"
-export AWS_DEFAULT_REGION="your-region"
+### 2. **Start Minikube (with enough memory/CPU)**
+```sh
+minikube start --cpus=4 --memory=8192
 ```
 
-Replace `your-access-key-id`, `your-secret-access-key`, and `your-region` with your actual AWS credentials and region (e.g., `ap-southeast-1`).
+### 3. **Enable Ingress Controller (Minikube Addon)**
+```sh
+minikube addons enable ingress
+```
+This sets up nginx-ingress in your cluster as an internal addon.
 
-## Running the Script
-
-### 1. **Run the `sage-maker.py` script**
-
-Once your AWS credentials are set up, you can deploy the model to SageMaker by running:
-
-```bash
-python sage-maker.py
+### 4. **Deploy All Kubernetes Manifests**
+```sh
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/mongo-pvc.yaml
+kubectl apply -f k8s/deployments.yaml
+kubectl apply -f k8s/services.yaml
+kubectl apply -f k8s/ingress.yaml
+```
+Wait for all pods to show `Running`:
+```sh
+kubectl get pods -n fraud-buster -w
 ```
 
-This script will:
-1. Define the **SageMaker role** and **model data location** in S3.
-2. Deploy the model to SageMaker using **Hugging Face**.
-3. Make a sample prediction using the deployed endpoint.
+### 5. **Start Minikube Tunnel**
+```sh
+minikube tunnel
+```
+Run this in a new terminal window and keep it open (needed for LoadBalancer and Ingress to work with localhost on Windows/Mac/Docker).
 
-### 2. **Dependencies**
+### 6. **Update Your Hosts File**
+Open your hosts file as administrator (`C:\Windows\System32\drivers\etc\hosts` on Windows, `/etc/hosts` on Mac/Linux).
+Add this line:
+```
+127.0.0.1 fraudbuster.local
+```
+Save the changes. This sends `http://fraudbuster.local/` requests to your local computer, which Minikube tunnel routes to your Ingress.
 
-Ensure you have the required Python libraries installed. You can install them using pip:
+### 7. **Access the App in Your Browser!**
+Go to:
+```
+http://fraudbuster.local/
+```
+Or (if using a custom port in the ingress/service, like 30080):
+```
+http://fraudbuster.local:PORT/
+```
+You should see your Flask App running at the root endpoint (`/`).
 
-```bash
-pip install sagemaker torch transformers
+***
+
+## 💡 Notes for Development
+- For every code change to a service:
+  - Run `docker-compose build` and `docker-compose push`.
+  - Then restart your deployment with:
+    ```sh
+    kubectl rollout restart deployment/<service> -n fraud-buster
+    ```
+- If anything is stuck or broken, you can reset the namespace:
+  ```sh
+  kubectl delete namespace fraud-buster
+  # Then re-apply all manifest files
+  ```
+- To see logs from your Flask app:
+  ```sh
+  kubectl logs -l app=flask-app -n fraud-buster --tail=100 -f
+  ```
+
+***
+
+## 🛠 Common Troubleshooting
+- **Cannot access app at fraudbuster.local?**
+  - Make sure you are running `minikube tunnel`.
+  - Check your hosts file for `127.0.0.1 fraudbuster.local`.
+  - Check that all pods are `Running` using `kubectl get pods -n fraud-buster`.
+  - Run `kubectl get ingress -n fraud-buster` and `kubectl get svc -A | grep ingress` to see if your ingress and services are up.
+- **Getting 404 in browser at `localhost`?**
+  - Must use `fraudbuster.local` in the browser, not `localhost`.
+- **Pods won't start?**
+  - Check Docker image tags! Always build and push after changes; make sure service images are public or accessible from your local cluster.
+
+***
+
+## 📊 Diagram: How Local Access Works
+
+```mermaid
+graph TD;
+  A[User's Browser -- fraudbuster.local --> B[127.0.0.1:80]]
+  B -- minikube tunnel --> C[Minikube Ingress Controller (nginx)]
+  C -- Kubernetes Service --> D[Flask-App Pod]
+  C -- gRPC/API Requests --> E[Other Microservices]
+  E -- DB Calls --> F[MongoDB, Redis]
 ```
 
-### 3. **Important Files**
-- `sage-maker.py`: Main script that handles model deployment.
-- `inference.py`: Inference script that processes incoming requests to the model and returns predictions.
+**Legend:**
+- You go to `fraudbuster.local` (127.0.0.1)
+- `minikube tunnel` sends that to your Minikube nginx Ingress
+- Ingress routes to Flask app via Kubernetes Service
+- Flask app routes API/gRPC calls to your other microservices
+- Other microservices talk to MongoDB/Redis as needed
 
----
+***
+
+## ✨ Useful Commands
+- See all pods: `kubectl get pods -n fraud-buster`
+- See logs: `kubectl logs <pod> -n fraud-buster`
+- Check ingress: `kubectl get ingress -n fraud-buster`
+- Rollout update: `kubectl rollout restart deployment/<service> -n fraud-buster`
+
+***
+
+## 📎 References
+- [Minikube: Ingress Addon](https://kubernetes.io/docs/tasks/access-application-cluster/ingress-minikube/)
+- [Minikube DNS & Hosts Setup](https://minikube.sigs.k8s.io/docs/handbook/addons/ingress-dns/)
+- [Kubernetes Minikube Start](https://minikube.sigs.k8s.io/docs/start/)
+
+***
+
 ### 4. **Run the Redis**
 ```bash
 docker pull redis
@@ -75,9 +146,3 @@ docker compose down
 docker compose up --build
 
 ```
-
-## Notes
-
-- Ensure that your **S3 bucket** (`review-classifier-model`) and **model data** are properly set up before running the script.
-- Adjust the **IAM role** (`ReviewClassifierV2`) with the necessary SageMaker permissions.
-- The script uses an **ml.m5.large** instance type by default; you can adjust this based on your use case.

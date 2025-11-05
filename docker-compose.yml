@@ -9,6 +9,7 @@ services:
 
   # --- gRPC services ---
   review-classifier:
+    image: caffeinatedkong/review-classifier:latest
     build:
       context: .
       dockerfile: review-classifier/Dockerfile
@@ -21,6 +22,7 @@ services:
       - app-network
 
   relevance-scorer:
+    image: caffeinatedkong/relevance-scorer:latest
     build:
       context: .
       dockerfile: relevance-scorer/Dockerfile
@@ -45,6 +47,7 @@ services:
 
   # --- MongoDB gRPC writer service ---
   mongo-store:
+    image: caffeinatedkong/mongo-store:latest
     build:
       context: .
       dockerfile: mongo-store/Dockerfile
@@ -64,6 +67,7 @@ services:
 
   # --- Scraper gRPC service ---
   scraper:
+    image: caffeinatedkong/scraper:latest
     build:
       context: .
       dockerfile: scraper/Dockerfile
@@ -79,6 +83,7 @@ services:
 
   # --- Flask client ---
   flask-app:
+    image: caffeinatedkong/flask-app:latest
     build:
       context: .
       dockerfile: flask-app/Dockerfile
@@ -104,6 +109,7 @@ services:
 
   # --- Scheduler service ---
   scheduler:
+    image: caffeinatedkong/scheduler:latest
     build:
       context: .
       dockerfile: scheduler/Dockerfile
