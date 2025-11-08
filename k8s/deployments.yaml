@@ -20,6 +20,13 @@ spec:
         image: redis:latest
         ports:
         - containerPort: 6379
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
 ---
 # MongoDB Deployment
 apiVersion: apps/v1
@@ -45,6 +52,13 @@ spec:
         volumeMounts:
         - name: mongo-storage
           mountPath: /data/db
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
       volumes:
       - name: mongo-storage
         persistentVolumeClaim:
@@ -57,7 +71,7 @@ metadata:
   name: review-classifier
   namespace: fraud-buster
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: review-classifier
@@ -74,6 +88,13 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi    
+          limits:
+            cpu: 2000m
+            memory: 1.5Gi    
 ---
 # Relevance Scorer Deployment
 apiVersion: apps/v1
@@ -82,7 +103,7 @@ metadata:
   name: relevance-scorer
   namespace: fraud-buster
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: relevance-scorer
@@ -99,6 +120,13 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
 ---
 # Scraper Deployment
 apiVersion: apps/v1
@@ -107,7 +135,7 @@ metadata:
   name: scraper
   namespace: fraud-buster
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: scraper
@@ -129,6 +157,13 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
 ---
 # Mongo Store Deployment
 apiVersion: apps/v1
@@ -137,7 +172,7 @@ metadata:
   name: mongo-store
   namespace: fraud-buster
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: mongo-store
@@ -159,6 +194,13 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
 ---
 # Scheduler Deployment
 apiVersion: apps/v1
@@ -182,6 +224,13 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
 ---
 # Flask App Deployment
 apiVersion: apps/v1
@@ -207,3 +256,10 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        resources:
+          requests:
+            cpu: 100m      
+            memory: 256Mi 
+          limits:
+            cpu: 500m      
+            memory: 512Mi  

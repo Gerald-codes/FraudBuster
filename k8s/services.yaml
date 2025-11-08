@@ -11,6 +11,7 @@ spec:
   ports:
   - port: 6379
     targetPort: 6379
+
 ---
 # MongoDB Service
 apiVersion: v1
@@ -24,6 +25,7 @@ spec:
   ports:
   - port: 27017
     targetPort: 27017
+  
 ---
 # Review Classifier Service (Headless for gRPC)
 apiVersion: v1
@@ -32,13 +34,14 @@ metadata:
   name: review-classifier
   namespace: fraud-buster
 spec:
-  clusterIP: None
   selector:
     app: review-classifier
   ports:
   - port: 50051
     targetPort: 50051
     name: grpc
+  type: ClusterIP
+
 ---
 # Relevance Scorer Service (Headless for gRPC)
 apiVersion: v1
@@ -47,13 +50,13 @@ metadata:
   name: relevance-scorer
   namespace: fraud-buster
 spec:
-  clusterIP: None
   selector:
     app: relevance-scorer
   ports:
   - port: 50052
     targetPort: 50052
     name: grpc
+  type: ClusterIP
 ---
 # Scraper Service (Headless for gRPC)
 apiVersion: v1
@@ -62,13 +65,14 @@ metadata:
   name: scraper
   namespace: fraud-buster
 spec:
-  clusterIP: None
   selector:
     app: scraper
   ports:
   - port: 50053
     targetPort: 50053
     name: grpc
+  type: ClusterIP
+  
 ---
 # Mongo Store Service (Headless for gRPC)
 apiVersion: v1
@@ -77,13 +81,13 @@ metadata:
   name: mongo-store
   namespace: fraud-buster
 spec:
-  clusterIP: None
   selector:
     app: mongo-store
   ports:
   - port: 50054
     targetPort: 50054
     name: grpc
+  type: ClusterIP
 ---
 # Flask App Service
 apiVersion: v1
@@ -97,3 +101,4 @@ spec:
   ports:
   - port: 5000
     targetPort: 5000
+  type: ClusterIP
