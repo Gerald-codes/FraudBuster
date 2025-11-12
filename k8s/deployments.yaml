@@ -20,6 +20,24 @@ spec:
         image: redis:latest
         ports:
         - containerPort: 6379
+        livenessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           requests:
             cpu: 100m
@@ -28,7 +46,7 @@ spec:
             cpu: 250m
             memory: 256Mi
 ---
-# MongoDB Deployment
+# MongoDB Deployment (No HPA - Stateful database)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,6 +67,26 @@ spec:
         image: mongo:7
         ports:
         - containerPort: 27017
+        livenessProbe:
+          exec:
+            command:
+            - mongosh
+            - --eval
+            - "db.adminCommand('ping')"
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - mongosh
+            - --eval
+            - "db.adminCommand('ping')"
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         volumeMounts:
         - name: mongo-storage
           mountPath: /data/db
@@ -64,7 +102,7 @@ spec:
         persistentVolumeClaim:
           claimName: mongo-pvc
 ---
-# Review Classifier Deployment
+# Review Classifier Deployment (BERT Model - High Memory)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -85,16 +123,35 @@ spec:
         image: caffeinatedkong/review-classifier:latest
         ports:
         - containerPort: 50051
+        env:
+        - name: REVIEW_CLASSIFIER_HOST
+          value: "0.0.0.0"
+        - name: REVIEW_CLASSIFIER_PORT
+          value: "50051"
         envFrom:
         - configMapRef:
             name: app-config
+        livenessProbe:
+          tcpSocket:
+            port: 50051
+          initialDelaySeconds: 60  # BERT model takes time to load
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 50051
+          initialDelaySeconds: 45  # Wait for model to load
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           requests:
             cpu: 500m
             memory: 1Gi    
           limits:
             cpu: 2000m
-            memory: 1.5Gi    
+            memory: 1.5Gi
 ---
 # Relevance Scorer Deployment
 apiVersion: apps/v1
@@ -117,9 +174,28 @@ spec:
         image: caffeinatedkong/relevance-scorer:latest
         ports:
         - containerPort: 50052
+        env:
+        - name: RELEVANCE_SCORER_HOST
+          value: "0.0.0.0"
+        - name: RELEVANCE_SCORER_PORT
+          value: "50052"
         envFrom:
         - configMapRef:
             name: app-config
+        livenessProbe:
+          tcpSocket:
+            port: 50052
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 50052
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           requests:
             cpu: 250m
@@ -157,6 +233,20 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        livenessProbe:
+          tcpSocket:
+            port: 50053
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 50053
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           requests:
             cpu: 200m
@@ -194,6 +284,20 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        livenessProbe:
+          tcpSocket:
+            port: 50054
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 50054
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           requests:
             cpu: 200m
@@ -202,7 +306,7 @@ spec:
             cpu: 500m
             memory: 512Mi
 ---
-# Scheduler Deployment
+# Scheduler Deployment (No HPA - Single instance coordinator)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -224,6 +328,26 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        livenessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - "import sys; sys.exit(0)"
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - "import sys; sys.exit(0)"
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           requests:
             cpu: 100m
@@ -232,7 +356,7 @@ spec:
             cpu: 250m
             memory: 256Mi
 ---
-# Flask App Deployment
+# Flask App Deployment (Main API - with HPA)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -256,10 +380,26 @@ spec:
         envFrom:
         - configMapRef:
             name: app-config
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           requests:
             cpu: 100m      
             memory: 256Mi 
           limits:
             cpu: 500m      
-            memory: 512Mi  
+            memory: 512Mi

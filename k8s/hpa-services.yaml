@@ -1,5 +1,5 @@
 ---
-# Flask App HPA
+# Flask App HPA - Main API Gateway
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -11,20 +11,20 @@ spec:
     kind: Deployment
     name: flask-app
   minReplicas: 2
-  maxReplicas: 5
+  maxReplicas: 8
   metrics:
   - type: Resource
     resource:
       name: cpu
       target:
         type: Utilization
-        averageUtilization: 70  
+        averageUtilization: 50
   - type: Resource
     resource:
       name: memory
       target:
         type: Utilization
-        averageUtilization: 60  
+        averageUtilization: 50
   behavior:
     scaleDown:
       stabilizationWindowSeconds: 300  # Wait 5 min before scaling down
@@ -43,7 +43,7 @@ spec:
         periodSeconds: 30
       selectPolicy: Max
 ---
-# Review Classifier HPA
+# Review Classifier HPA - BERT Model
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -63,8 +63,17 @@ spec:
       target:
         type: Utilization
         averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 60
 ---
-# Relevance Scorer HPA
+# Relevance Scorer HPA - TF-IDF Model
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -83,9 +92,18 @@ spec:
       name: cpu
       target:
         type: Utilization
-        averageUtilization: 60
+        averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 60
 ---
-# Scraper HPA
+# Scraper HPA - Web Scraping Service
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -97,16 +115,25 @@ spec:
     kind: Deployment
     name: scraper
   minReplicas: 1
-  maxReplicas: 3
+  maxReplicas: 4
   metrics:
   - type: Resource
     resource:
       name: cpu
       target:
         type: Utilization
-        averageUtilization: 60
+        averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 60
 ---
-# Mongo Store HPA
+# Mongo Store HPA - Database Abstraction Layer
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -118,11 +145,25 @@ spec:
     kind: Deployment
     name: mongo-store
   minReplicas: 1
-  maxReplicas: 3
+  maxReplicas: 4
   metrics:
   - type: Resource
     resource:
       name: cpu
       target:
         type: Utilization
-        averageUtilization: 60
+        averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 60
+
+# Note: MongoDB and Scheduler do NOT have HPA
+# - MongoDB: Stateful database, should not autoscale (needs StatefulSet for proper scaling)
+# - Scheduler: Single coordinator, multiple instances would conflict
+# - Redis: Single cache instance, clustering would require different setup

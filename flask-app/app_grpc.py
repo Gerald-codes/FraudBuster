@@ -6,6 +6,7 @@ import grpc
 import json
 import os
 import re
+from flask import jsonify
 
 # --- protos
 import review_classifier_pb2
@@ -404,8 +405,144 @@ def is_data_stale(last_analyzed_at_str, max_age_minutes=5):
         print(f"[STALE CHECK] Error parsing date: {e}", flush=True)
         return True  # If error, consider it stale
 
+@app.route('/health')
+def health_check():
+    """
+    Kubernetes Liveness Probe
+    Checks if the Flask application itself is alive and responding
+    If this fails, Kubernetes will restart the pod
+    
+    This should be SIMPLE - only check if Flask is running
+    Don't check dependencies here (that's what /ready is for)
+    """
+    return jsonify({
+        'status': 'healthy',
+        'service': 'flask-app',
+        'timestamp': datetime.now().isoformat()
+    }), 200
+
+
+@app.route('/ready')
+def readiness_check():
+    """
+    Kubernetes Readiness Probe
+    Checks if the app is ready to receive traffic
+    Validates that all critical gRPC services are reachable
+    If this fails, Kubernetes will stop sending traffic to this pod
+    """
+    
+    health_status = {
+        'status': 'ready',
+        'service': 'flask-app',
+        'timestamp': datetime.now().isoformat(),
+        'checks': {}
+    }
+    
+    all_healthy = True
+    
+    # Check Review Classifier service
+    try:
+        review_channel = grpc.insecure_channel(
+            f"{os.getenv('REVIEW_SERVICE_HOST', 'review-classifier')}:{os.getenv('REVIEW_SERVICE_PORT', '50051')}",
+            options=[('grpc.keepalive_timeout_ms', 5000)]
+        )
+        # Try to connect with 2 second timeout
+        grpc.channel_ready_future(review_channel).result(timeout=2)
+        review_channel.close()
+        health_status['checks']['review_classifier'] = 'healthy'
+    except Exception as e:
+        health_status['checks']['review_classifier'] = f'unhealthy: {str(e)}'
+        all_healthy = False
+    
+    # Check Relevance Scorer service
+    try:
+        relevance_channel = grpc.insecure_channel(
+            f"{os.getenv('RELEVANCE_SERVICE_HOST', 'relevance-scorer')}:{os.getenv('RELEVANCE_SERVICE_PORT', '50052')}",
+            options=[('grpc.keepalive_timeout_ms', 5000)]
+        )
+        grpc.channel_ready_future(relevance_channel).result(timeout=2)
+        relevance_channel.close()
+        health_status['checks']['relevance_scorer'] = 'healthy'
+    except Exception as e:
+        health_status['checks']['relevance_scorer'] = f'unhealthy: {str(e)}'
+        all_healthy = False
+    
+    # Check Scraper service
+    try:
+        scraper_channel = grpc.insecure_channel(
+            f"{os.getenv('SCRAPER_SERVICE_HOST', 'scraper')}:{os.getenv('SCRAPER_SERVICE_PORT', '50053')}",
+            options=[('grpc.keepalive_timeout_ms', 5000)]
+        )
+        grpc.channel_ready_future(scraper_channel).result(timeout=2)
+        scraper_channel.close()
+        health_status['checks']['scraper'] = 'healthy'
+    except Exception as e:
+        health_status['checks']['scraper'] = f'unhealthy: {str(e)}'
+        all_healthy = False
+    
+    # Check Mongo Store service
+    try:
+        database_channel = grpc.insecure_channel(
+            f"{os.getenv('DATABASE_SERVICE_HOST', 'mongo-store')}:{os.getenv('DATABASE_SERVICE_PORT', '50054')}",
+            options=[('grpc.keepalive_timeout_ms', 5000)]
+        )
+        grpc.channel_ready_future(database_channel).result(timeout=2)
+        database_channel.close()
+        health_status['checks']['mongo_store'] = 'healthy'
+    except Exception as e:
+        health_status['checks']['mongo_store'] = f'unhealthy: {str(e)}'
+        all_healthy = False
+    
+    # Check Redis (optional - comment out if you want)
+    try:
+        import redis
+        redis_client = redis.Redis(
+            host=os.getenv('REDIS_HOST', 'redis'),
+            port=int(os.getenv('REDIS_PORT', 6379)),
+            socket_connect_timeout=2,
+            socket_timeout=2
+        )
+        redis_client.ping()
+        health_status['checks']['redis'] = 'healthy'
+    except Exception as e:
+        health_status['checks']['redis'] = f'unhealthy: {str(e)}'
+        # Redis is cache, not critical - don't fail readiness for Redis
+        # all_healthy = False  # Uncomment if Redis is critical
+    
+    # Return status
+    if all_healthy:
+        health_status['status'] = 'ready'
+        return jsonify(health_status), 200
+    else:
+        health_status['status'] = 'not ready'
+        return jsonify(health_status), 503
+
+
+@app.route('/healthz')
+def healthz():
+    """
+    Alternative health endpoint (some K8s setups prefer /healthz)
+    Same as /health
+    """
+    return health_check()
+
+
+# Optional: Startup probe (for slow-starting applications)
+@app.route('/startup')
+def startup_check():
+    """
+    Kubernetes Startup Probe
+    Checks if the application has finished starting up
+    This runs before liveness and readiness probes
+    """
+    # For Flask, if we can respond, we're started
+    return jsonify({
+        'status': 'started',
+        'service': 'flask-app'
+    }), 200
+
+
 if __name__ == "__main__":
     app.run(host='0.0.0.0', port=5000, debug=True)
-
 
 

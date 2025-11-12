@@ -36,7 +36,7 @@ def extract_asin_from_url(url: str):
 
 def scrape_amazon_reviews(url: str):
     asin = extract_asin_from_url(url)
-    payload = {"api_key": 'bcf7678134e93f0faf85c2abf66ac275', "asin": asin, "country": "sg", "tld": "sg"}
+    payload = {"api_key": '6e7ee314401a3051d9eca3636217d7ce', "asin": asin, "country": "sg", "tld": "sg"}
     r = requests.get("https://api.scraperapi.com/structured/amazon/product", params=payload)
     r.raise_for_status()
     data = r.json()

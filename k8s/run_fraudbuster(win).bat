@@ -53,7 +53,7 @@ kubectl apply -f mongo-pvc.yaml
 kubectl apply -f deployments.yaml
 kubectl apply -f services.yaml
 kubectl apply -f ingress.yaml
-kubectl apply -f hpa-all-services.yaml
+kubectl apply -f hpa-services.yaml
 
 echo ==^> 4) Waiting for pods to be Running in namespace: %NS% ...
 kubectl wait --for=condition=available --all deployments -n %NS% --timeout=300s
