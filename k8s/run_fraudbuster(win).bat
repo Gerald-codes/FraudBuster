@@ -1,52 +1,38 @@
 @echo off
-setlocal EnableDelayedExpansion
+REM =====================
+REM = DEV ENV SETUP BAT =
+REM =====================
 
-set NS=fraud-buster
-set HOST=fraudbuster.local
+REM ==== Step 0: Clean up previous state ====
 
-echo ==^> 1) Starting Minikube (4 CPU / 8GB RAM)...
-minikube start --cpus=4 --memory=8192
+echo Stopping existing Minikube clusters and cleaning Docker...
+minikube delete --all --purge
 
-REM 2. Wait for cluster
-echo Waiting for cluster...
-kubectl wait --for=condition=ready node/minikube --timeout=120s
+docker container prune -f
+docker image prune -f
 
-REM 3. Enable ingress
-echo ==^> 2) Enabling ingress...
+REM ==== Step 1: Start Minikube ====
+echo Starting fresh Minikube cluster...
+minikube start --cpus=4 --memory=7943 --driver=docker
+
+REM ==== Step 2: Enable required addons ====
 minikube addons enable ingress
-
-REM 4. Wait for ingress controller
-echo Waiting for ingress controller...
-kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=180s
-
-REM 5. Enable metrics-server
-echo Enabling metrics-server...
 minikube addons enable metrics-server
 
-REM 6. Wait for metrics-server
-echo Waiting for metrics-server...
-kubectl wait --namespace kube-system --for=condition=available deployment/metrics-server --timeout=180s
+REM Wait for ingress-nginx-controller pod to be ready (max 5 minutes)
+kubectl wait --namespace ingress-nginx \
+  --for=condition=ready pod \
+  --selector=app.kubernetes.io/component=controller \
+  --timeout=300s
 
-REM 7. Verify everything
-echo Verifying addons...
-minikube addons list | findstr /i "enabled"
+minikube addons list
 
-REM 8. Check pods
-echo Checking system pods...
+REM ==== Step 3: Get pods in system namespaces ====
 kubectl get pods -n kube-system
 kubectl get pods -n ingress-nginx
 
-echo.
-echo ✅ Cluster is ready!
-echo.
-echo Next steps:
-echo 1. Open a NEW terminal (Command Prompt or PowerShell)
-echo 2. Run: minikube tunnel
-echo 3. Enter your password when prompted
-echo 4. Keep that terminal open
-echo 5. Come back here to deploy your app
-
-echo ==^> 3) Applying manifests (ns -^> cfg -^> pvc -^> deploy -^> svc -^> ingress -^> hpa)...
+REM ==== Step 4: Deploy K8s resources ====
+cd k8s
 kubectl apply -f namespace.yaml
 kubectl apply -f configmap.yaml
 kubectl apply -f mongo-pvc.yaml
@@ -55,30 +41,30 @@ kubectl apply -f services.yaml
 kubectl apply -f ingress.yaml
 kubectl apply -f hpa-services.yaml
 
-echo ==^> 4) Waiting for pods to be Running in namespace: %NS% ...
-kubectl wait --for=condition=available --all deployments -n %NS% --timeout=300s
+REM Wait until all deployments are READY in the fraud-buster namespace (max 5 minutes)
+kubectl wait --for=condition=available --all deployments -n fraud-buster --timeout=300s
 
-echo ==^> 5) Reminder: in a new terminal run 'minikube tunnel' and keep it open.
-echo     Press ENTER after you started 'minikube tunnel' in another terminal.
-pause > nul
+REM ==== Step 5: Prompt for 'minikube tunnel' in admin terminal ====
+echo.
+echo Please run 'minikube tunnel' in a separate ADMINISTRATIVE terminal.
+pause
 
-echo ==^> 6) Ensure hosts file has: '127.0.0.1 %HOST%'
-
-REM Check if entry exists in hosts file
-findstr /C:"127.0.0.1 %HOST%" %SystemRoot%\System32\drivers\etc\hosts > nul 2>&1
-if %errorlevel% equ 0 (
-    echo ✅ hosts file already contains '127.0.0.1 %HOST%'
+REM ==== Step 6: Ensure hosts file entry ====
+set "HOSTS_PATH=%SystemRoot%\System32\drivers\etc\hosts"
+findstr /C:"127.0.0.1 fraudbuster.local" "%HOSTS_PATH%" >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo Adding '127.0.0.1 fraudbuster.local' to hosts file...
+    echo 127.0.0.1 fraudbuster.local >> "%HOSTS_PATH%"
+    echo [INFO] Added '127.0.0.1 fraudbuster.local' to hosts file.
 ) else (
-    echo ⚠️  Missing entry in hosts file. Adding '127.0.0.1 %HOST%'...
-    echo 127.0.0.1 %HOST% >> %SystemRoot%\System32\drivers\etc\hosts
-    echo ✅ Added '127.0.0.1 %HOST%' to hosts file
+    echo [INFO] hosts file already contains '127.0.0.1 fraudbuster.local'.
 )
 
-echo ==^> 7) Test Url
-curl -sS -m 50 "http://%HOST%/" 2>nul | findstr /n "^" | findstr "^[1-9]: ^1[0-9]: ^20:"
+REM ==== Step 7: Test app URL with curl ====
+curl http://fraudbuster.local
 
 echo.
-echo ✅ Completed deployment!
-
-endlocal
+echo =====================
+echo =  Setup complete!  =
+echo =====================
 pause
