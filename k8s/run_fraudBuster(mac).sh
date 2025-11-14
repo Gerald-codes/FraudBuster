@@ -42,7 +42,7 @@ kubectl get pods -n kube-system
 kubectl get pods -n ingress-nginx
 
 echo ""
-echo "✅ Cluster is ready!"
+echo "Cluster is ready!"
 echo ""
 echo "Next steps:"
 echo "1. Open a NEW terminal"
@@ -71,14 +71,14 @@ read -r
 echo "==> 6) Ensure /etc/hosts has: '127.0.0.1 $HOST'"
 
 if grep -q "127.0.0.1[[:space:]]$HOST" /etc/hosts 2>/dev/null; then
-  echo "✅ /etc/hosts already contains '127.0.0.1 $HOST'"
+  echo "/etc/hosts already contains '127.0.0.1 $HOST'"
 else
-  echo "⚠️  Missing entry in /etc/hosts. Adding '127.0.0.1 $HOST'..."
+  echo "Missing entry in /etc/hosts. Adding '127.0.0.1 $HOST'..."
   echo "127.0.0.1 $HOST" | sudo tee -a /etc/hosts > /dev/null
-  echo "✅ Added '127.0.0.1 $HOST' to /etc/hosts"
+  echo "Added '127.0.0.1 $HOST' to /etc/hosts"
 fi
 
 echo "==> 7) Test Url"
 curl "http://fraudbuster.local/"
 
-echo "✅ Completed deployment!"
+echo "Completed deployment!"
