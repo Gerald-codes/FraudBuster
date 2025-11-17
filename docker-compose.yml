@@ -13,6 +13,9 @@ services:
     build:
       context: .
       dockerfile: review-classifier/Dockerfile
+      platforms:
+        - linux/amd64
+        - linux/arm64
     container_name: review-container
     ports:
       - "50051:50051"
@@ -26,6 +29,9 @@ services:
     build:
       context: .
       dockerfile: relevance-scorer/Dockerfile
+      platforms:
+        - linux/amd64
+        - linux/arm64
     container_name: relevance-scorer
     ports:
       - "50052:50052"
@@ -51,6 +57,9 @@ services:
     build:
       context: .
       dockerfile: mongo-store/Dockerfile
+      platforms:
+        - linux/amd64
+        - linux/arm64
     container_name: mongo-store
     environment:
       - PYTHONUNBUFFERED=1
@@ -71,6 +80,9 @@ services:
     build:
       context: .
       dockerfile: scraper/Dockerfile
+      platforms:
+        - linux/amd64
+        - linux/arm64
     container_name: scraper
     environment:
       - PYTHONUNBUFFERED=1
@@ -87,6 +99,9 @@ services:
     build:
       context: .
       dockerfile: flask-app/Dockerfile
+      platforms:
+        - linux/amd64
+        - linux/arm64
     container_name: flask-app
     ports:
       - "5000:5000"
@@ -113,6 +128,9 @@ services:
     build:
       context: .
       dockerfile: scheduler/Dockerfile
+      platforms:
+        - linux/amd64
+        - linux/arm64
     container_name: scheduler
     environment:
       - PYTHONUNBUFFERED=1
