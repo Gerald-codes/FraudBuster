@@ -65,7 +65,7 @@ FraudBuster analyzes Amazon product reviews to identify generic, bot-generated, 
 
 3. **Start all services:**
    ```bash
-   docker-compose up -d
+   docker-compose up --build
    ```
    *Services will initialize in ~30 seconds*
 
@@ -201,7 +201,6 @@ All services are pre-configured via `docker-compose.yml`. No manual configuratio
 # Check if ports are in use
 netstat -an | findstr "5000"
 
-# Stop conflicting services or modify docker-compose.yml ports
 ```
 
 **Services not starting:**
@@ -209,7 +208,6 @@ netstat -an | findstr "5000"
 # Check service logs
 docker-compose logs <service-name>
 
-# Increase Docker memory allocation in Docker Desktop Settings
 ```
 
 **Old cached images:**
@@ -228,7 +226,7 @@ docker-compose up -d
 
 ## 👥 Contributors
 
-Group NN - FraudBuster Team
+Group 09 - FraudBuster Team
 
 ## 📄 License
 
@@ -236,4 +234,4 @@ This project is submitted as part of academic coursework.
 
 ---
 
-For detailed testing instructions and submission requirements, please refer to **GROUPNN_INSTRUCTIONS.pdf**.
+For detailed testing instructions and submission requirements, please refer to **GROUP09_INSTRUCTIONS.pdf**.
