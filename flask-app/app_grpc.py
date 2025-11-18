@@ -388,7 +388,7 @@ def extract_asin_from_url(url: str):
     return m.group(1) if m else None
 
 
-def is_data_stale(last_analyzed_at_str, max_age_minutes=800):
+def is_data_stale(last_analyzed_at_str, max_age_minutes=480):
     """Check if data is older than specified minutes"""
     if not last_analyzed_at_str:
         return True  # No timestamp = stale

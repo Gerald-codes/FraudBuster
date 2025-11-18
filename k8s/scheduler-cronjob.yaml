@@ -1,0 +1,77 @@
+---
+# Scheduler CronJob (replaces Deployment)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: scheduler-cronjob
+  namespace: fraud-buster
+spec:
+  # Run daily at midnight Singapore time (16:00 UTC = 00:00 SGT+8)
+  schedule: "0 16 * * *"
+  
+  # For testing, run every 6 hours:
+  # schedule: "0 */6 * * *"
+  
+  concurrencyPolicy: Forbid  # Don't start new job if previous still running
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  
+  jobTemplate:
+    spec:
+      backoffLimit: 2  # Retry twice on failure
+      activeDeadlineSeconds: 3600  # 1 hour timeout
+      
+      template:
+        metadata:
+          labels:
+            app: scheduler
+            component: cronjob
+        spec:
+          restartPolicy: OnFailure
+          
+          containers:
+          - name: scheduler
+            image: caffeinatedkong/scheduler:latest
+            imagePullPolicy: Always
+            
+            env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: REVIEW_SERVICE_HOST
+              value: "review-classifier"
+            - name: REVIEW_SERVICE_PORT
+              value: "50051"
+            - name: SCRAPER_SERVICE_HOST
+              value: "scraper"
+            - name: SCRAPER_SERVICE_PORT
+              value: "50053"
+            - name: RELEVANCE_SERVICE_HOST
+              value: "relevance-scorer"
+            - name: RELEVANCE_SERVICE_PORT
+              value: "50052"
+            - name: DATABASE_SERVICE_HOST
+              value: "mongo-store"
+            - name: DATABASE_SERVICE_PORT
+              value: "50054"
+            - name: REDIS_HOST
+              value: "redis"
+            - name: REDIS_PORT
+              value: "6379"
+            - name: MONGO_HOST
+              value: "mongo"
+            - name: MONGO_PORT
+              value: "27017"
+            
+            # Import from ConfigMap (if you have one)
+            envFrom:
+            - configMapRef:
+                name: app-config
+                optional: true
+            
+            resources:
+              requests:
+                cpu: 500m
+                memory: 512Mi
+              limits:
+                cpu: 1000m
+                memory: 1Gi

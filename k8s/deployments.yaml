@@ -306,56 +306,6 @@ spec:
             cpu: 500m
             memory: 512Mi
 ---
-# Scheduler Deployment (No HPA - Single instance coordinator)
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: scheduler
-  namespace: fraud-buster
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: scheduler
-  template:
-    metadata:
-      labels:
-        app: scheduler
-    spec:
-      containers:
-      - name: scheduler
-        image: caffeinatedkong/scheduler:latest
-        envFrom:
-        - configMapRef:
-            name: app-config
-        livenessProbe:
-          exec:
-            command:
-            - python
-            - -c
-            - "import sys; sys.exit(0)"
-          initialDelaySeconds: 30
-          periodSeconds: 30
-          timeoutSeconds: 5
-          failureThreshold: 3
-        readinessProbe:
-          exec:
-            command:
-            - python
-            - -c
-            - "import sys; sys.exit(0)"
-          initialDelaySeconds: 10
-          periodSeconds: 10
-          timeoutSeconds: 3
-          failureThreshold: 3
-        resources:
-          requests:
-            cpu: 100m
-            memory: 128Mi
-          limits:
-            cpu: 250m
-            memory: 256Mi
----
 # Flask App Deployment (Main API - with HPA)
 apiVersion: apps/v1
 kind: Deployment
