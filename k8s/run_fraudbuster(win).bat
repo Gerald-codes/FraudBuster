@@ -13,17 +13,15 @@ docker image prune -f
 
 REM ==== Step 1: Start Minikube ====
 echo Starting fresh Minikube cluster...
-minikube start --cpus=4 --memory=7943 --driver=docker
+minikube start --cpus=4 --memory=7000  --driver=docker
 
 REM ==== Step 2: Enable required addons ====
 minikube addons enable ingress
 minikube addons enable metrics-server
 
 REM Wait for ingress-nginx-controller pod to be ready (max 5 minutes)
-kubectl wait --namespace ingress-nginx \
-  --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller \
-  --timeout=300s
+kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=300s
+
 
 minikube addons list
 
@@ -38,8 +36,60 @@ kubectl apply -f configmap.yaml
 kubectl apply -f mongo-pvc.yaml
 kubectl apply -f deployments.yaml
 kubectl apply -f services.yaml
+
+echo   - Waiting for ingress controller to be ready...
+timeout /t 30 /nobreak
+
+echo   - Applying ingress...
 kubectl apply -f ingress.yaml
+
 kubectl apply -f hpa-services.yaml
+kubectl apply -f scheduler-cronjob.yaml
+
+echo   - Applying scheduler CronJob...
+kubectl apply -f scheduler-cronjob.yaml
+kubectl wait --for=condition=available --all deployments -n fraud-buster --timeout=300s
+
+if %ERRORLEVEL% NEQ 0 (
+    echo [WARNING] Some deployments may not be ready yet
+    echo Continuing with setup...
+) else (
+    echo [STEP 5] ✓ All deployments ready!
+)
+echo.
+
+REM ==== Step 6: Display pod status ====
+echo [STEP 6] Current pod status:
+kubectl get pods -n fraud-buster
+echo.
+
+REM ==== Step 7: Run initial scheduler job ====
+echo ========================================
+echo  Running Initial Data Refresh
+echo ========================================
+echo.
+echo The scheduler will now scrape and analyze 5 products.
+echo This provides initial data for testing.
+echo Expected time: 2-3 minutes
+echo.
+echo   - Triggering initial scheduler run...
+kubectl create job --from=cronjob/scheduler-cronjob initial-run -n fraud-buster
+
+echo [STEP 4b] Waiting for initial data refresh to complete...
+echo This will scrape and analyze 5 products (may take 2-3 minutes)...
+echo.
+
+REM Wait for job to complete (max 10 minutes)
+kubectl wait --for=condition=complete job/initial-run -n fraud-buster --timeout=300s
+
+if %ERRORLEVEL% EQU 0 (
+    echo [STEP 4b] ✓ Initial data refresh completed successfully!
+) else (
+    echo [WARNING] Initial refresh taking longer than expected or failed
+    echo You can check progress with: kubectl logs job/initial-run -n fraud-buster
+)
+echo.
+
 
 REM Wait until all deployments are READY in the fraud-buster namespace (max 5 minutes)
 kubectl wait --for=condition=available --all deployments -n fraud-buster --timeout=300s

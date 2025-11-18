@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """
-Scheduled job to refresh product data daily via gRPC.
-Reuses Flask app functions.
+Scheduled job to refresh product data via gRPC.
+Runs once per execution (designed for Kubernetes CronJob).
 """
 import time
-import schedule
 from datetime import datetime
 import os
 import grpc
@@ -24,7 +23,7 @@ import relevance_scorer_pb2_grpc
 from redis_helper import set_in_cache, get_from_cache
 from review_recommendation import calculate_enhanced_recommendation
 
-# URLs to refresh daily
+# URLs to refresh
 MONITORED_URLS = [
     "https://www.amazon.sg//LENCENT-International-Retractable-Universal-Worldwide/dp/B0DKHP2YXJ/ref=zg_bs_g_electronics_d_sccl_6/356-5061567-8309331?psc=1",
     "https://www.amazon.sg/UGREEN-Charging-Compatible-Matebook-Chromebook/dp/B08D6NCQ1Z/ref=zg_bs_g_electronics_d_sccl_2/356-5061567-8309331?th=1",
@@ -33,7 +32,7 @@ MONITORED_URLS = [
     "https://www.amazon.sg/UGREEN-Braided-Charging-Compatible-iPhone/dp/B07PP2QHZD/ref=zg_bs_g_electronics_d_sccl_5/356-5061567-8309331?th=1",
 ]
 
-# ============ COPY gRPC channel functions from Flask ============
+# ============ gRPC channel functions ============
 REVIEW_SERVICE_HOST = os.getenv('REVIEW_SERVICE_HOST', 'localhost')
 REVIEW_SERVICE_PORT = os.getenv('REVIEW_SERVICE_PORT', '50051')
 SCRAPER_SERVICE_HOST = os.getenv('SCRAPER_SERVICE_HOST', 'localhost')
@@ -55,20 +54,19 @@ def ch_relevance():
 def ch_db():
     return grpc.insecure_channel(f'{DB_SERVICE_HOST}:{DB_SERVICE_PORT}')
 
-# ============ COPY utility functions from Flask ============
+# ============ Utility functions (keep all your existing functions) ============
 
 def extract_asin_from_url(url: str):
     m = re.search(r"/dp/([A-Za-z0-9]{10})", url)
     return m.group(1) if m else None
+
 def wait_for_service(service_name, channel_func, timeout=300):
-    """Wait for gRPC service to be ready"""
     print(f"[SCHEDULER] Waiting for {service_name} to be ready...", flush=True)
     
     start_time = time.time()
     while time.time() - start_time < timeout:
         try:
             with channel_func() as channel:
-                # Try to make a test call
                 if service_name == "BERT":
                     stub = review_classifier_pb2_grpc.ReviewClassifierStub(channel)
                     stub.ClassifyReview(
@@ -86,7 +84,6 @@ def wait_for_service(service_name, channel_func, timeout=300):
                     )
                 elif service_name == "Scraper":
                     stub = scraper_pb2_grpc.ScraperServiceStub(channel)
-                    # Just connect, don't scrape
                     grpc.channel_ready_future(channel).result(timeout=5)
                 elif service_name == "Database":
                     stub = mongo_store_pb2_grpc.ReviewDatabaseStub(channel)
@@ -110,7 +107,6 @@ def wait_for_service(service_name, channel_func, timeout=300):
     return False
 
 def wait_for_all_services():
-    """Wait for all gRPC services to be ready"""
     print("=" * 70, flush=True)
     print("[SCHEDULER] Checking service readiness...", flush=True)
     print("=" * 70, flush=True)
@@ -129,8 +125,10 @@ def wait_for_all_services():
     print("=" * 70, flush=True)
     print("[SCHEDULER] All services ready!", flush=True)
     print("=" * 70, flush=True)
+
+
 def get_amazon_reviews(url: str):
-    """Call ScraperService.ScrapeAndStore - same as Flask"""
+    """Call ScraperService.ScrapeAndStore"""
     with ch_scraper() as channel:
         stub = scraper_pb2_grpc.ScraperServiceStub(channel)
         resp = stub.ScrapeAndStore(scraper_pb2.ScrapeRequest(url=url))
@@ -167,7 +165,6 @@ def calculate_relevance_score(review_text, feature_bullets):
         return 0.0
 
 def score_reviews(reviews, feature_bullets):
-    """Same as Flask - scores all reviews"""
     total_relevance_score = 0
     original_reviews = 0
     total_reviews = len(reviews)
@@ -186,7 +183,6 @@ def score_reviews(reviews, feature_bullets):
     return round(authentic_reviews_score, 2), round(average_relevance_score, 2)
 
 def save_analysis_to_db(asin, amazon_url, feature_bullets, result):
-    """Same as Flask - saves to MongoDB"""
     try:
         with ch_db() as channel:
             stub = mongo_store_pb2_grpc.ReviewDatabaseStub(channel)
@@ -282,20 +278,15 @@ def save_analysis_to_db(asin, amazon_url, feature_bullets, result):
         print(f"[SCHEDULER ERROR] Unexpected error: {str(e)}", flush=True)
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
 
-# ============ Scheduler-specific functions ============
-
 def process_url(url):
-    """Process a single URL - scrape, analyze, and update"""
     try:
         print(f"[SCHEDULER] Processing {url}...", flush=True)
         
-        # Extract ASIN
         asin = extract_asin_from_url(url)
         if not asin:
             print(f"[SCHEDULER] ⚠️ Could not extract ASIN from {url}", flush=True)
             return
         
-        # Scrape
         product_name, reviews, feature_bullets, total_reviews, average_rating, asin = get_amazon_reviews(url)
         
         if not reviews or len(reviews) == 0:
@@ -304,10 +295,8 @@ def process_url(url):
         
         print(f"[SCHEDULER] Scraped {len(reviews)} reviews for {product_name}", flush=True)
         
-        # Analyze (classification + relevance)
         authentic_reviews_score, relevance_score = score_reviews(reviews, feature_bullets)
         
-        # Calculate recommendation
         recommendation_result = calculate_enhanced_recommendation(
             authentic_reviews_score,
             relevance_score,
@@ -316,7 +305,6 @@ def process_url(url):
             total_reviews
         )
         
-        # Build result dict
         result = {
             "authentic_reviews_score": authentic_reviews_score,
             "relevance_score": relevance_score,
@@ -328,7 +316,6 @@ def process_url(url):
             "last_updated": datetime.utcnow().isoformat()
         }
         
-        # Save to database
         save_result = save_analysis_to_db(asin, url, feature_bullets, result)
         if save_result["success"]:
             print(f"[SCHEDULER] ✓ Updated database for {asin}", flush=True)
@@ -336,7 +323,6 @@ def process_url(url):
             print(f"[SCHEDULER] ✗ Database save failed: {save_result.get('error')}", flush=True)
             return
         
-        # Update cache (24 hour TTL)
         set_in_cache(url, result, ttl=86400)
         print(f"[SCHEDULER] ✓ Updated cache for {url}", flush=True)
         
@@ -352,40 +338,36 @@ def process_url(url):
 def refresh_all_products():
     """Refresh all monitored products"""
     print("=" * 70, flush=True)
-    print(f"[SCHEDULER] Starting daily refresh at {datetime.now()}", flush=True)
+    print(f"[SCHEDULER] Starting refresh at {datetime.now()}", flush=True)
     print(f"[SCHEDULER] Monitoring {len(MONITORED_URLS)} products", flush=True)
     print("=" * 70, flush=True)
     
     for i, url in enumerate(MONITORED_URLS, 1):
         print(f"\n[SCHEDULER] [{i}/{len(MONITORED_URLS)}] Processing {url}...", flush=True)
         process_url(url)
-        # Rate limiting: delay between products
         if i < len(MONITORED_URLS):
-            time.sleep(3)
+            time.sleep(3)  # Rate limiting
     
     print("=" * 70, flush=True)
-    print(f"[SCHEDULER] Daily refresh complete at {datetime.now()}", flush=True)
+    print(f"[SCHEDULER] Refresh complete at {datetime.now()}", flush=True)
     print("=" * 70, flush=True)
+
 
 def main():
-    """Run scheduler"""
-    print("[SCHEDULER] Scheduler service starting...", flush=True)
+    print("[SCHEDULER] CronJob execution starting...", flush=True)
     print(f"[SCHEDULER] Monitoring {len(MONITORED_URLS)} products", flush=True)
-    print(f"[SCHEDULER] Scheduled refresh: daily at 00:00 (midnight)", flush=True)
-    wait_for_all_services()
-
-    # Schedule daily at midnight
-    schedule.every().day.at("00:00").do(refresh_all_products)
     
-    # Optional: Run once on startup
-    print("[SCHEDULER] Running initial refresh on startup...", flush=True)
+    # Wait for services
+    wait_for_all_services()
+    
+    # Execute the refresh job
     refresh_all_products()
     
-    # Keep scheduler running
-    print("[SCHEDULER] Scheduler is now running. Waiting for scheduled jobs...", flush=True)
-    while True:
-        schedule.run_pending()
-        time.sleep(60)  # Check every minute
+    # Exit successfully
+    print("[SCHEDULER] CronJob execution completed successfully!", flush=True)
+    print("[SCHEDULER] Exiting...", flush=True)
+    # Script exits naturally here - Kubernetes will restart at next scheduled time
+
 
 if __name__ == "__main__":
     main()

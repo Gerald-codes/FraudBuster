@@ -59,10 +59,15 @@ kubectl apply -f deployments.yaml
 kubectl apply -f services.yaml
 kubectl apply -f ingress.yaml
 kubectl apply -f hpa-services.yaml
+kubectl apply -f scheduler-cronjob.yaml  # NEW
 
 echo "==> 4) Waiting for pods to be Running in namespace: $NS ..."
 
 kubectl wait --for=condition=available --all deployments -n fraud-buster --timeout=300s
+
+echo "CronJob status:"
+kubectl get cronjobs -n fraud-buster
+echo ""
 
 echo "==> 5) Reminder: in a new terminal run 'minikube tunnel' and keep it open."
 echo "    Press ENTER after you started 'sudo minikube tunnel' in another terminal."
