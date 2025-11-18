@@ -12,6 +12,20 @@ redis_client = redis.StrictRedis(host='redis', port=6379, db=0, decode_responses
 def get_from_cache(key):
     return redis_client.get(key)
 
+def get_redis_client():
+    """
+    Get Redis client connection for health checks
+    Returns a new Redis client instance
+    """
+    return redis.StrictRedis(
+        host=redis_host,
+        port=redis_port,
+        db=0,
+        decode_responses=True,
+        socket_connect_timeout=2,
+        socket_timeout=2
+    )
+
 # Function to store data in the cache with an expiration time
 def set_in_cache(key, value, ttl=3600):
     # Serialize the dictionary into a valid JSON string before storing it in Redis

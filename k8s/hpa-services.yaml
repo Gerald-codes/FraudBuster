@@ -18,16 +18,10 @@ spec:
       name: cpu
       target:
         type: Utilization
-        averageUtilization: 50
-  - type: Resource
-    resource:
-      name: memory
-      target:
-        type: Utilization
-        averageUtilization: 50
+        averageUtilization: 70
   behavior:
     scaleDown:
-      stabilizationWindowSeconds: 100  # Wait 5 min before scaling down
+      stabilizationWindowSeconds: 300  # Wait 5 min before scaling down
       policies:
       - type: Percent
         value: 50

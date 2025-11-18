@@ -7,6 +7,7 @@ import json
 import os
 import re
 from flask import jsonify
+import time
 
 # --- protos
 import review_classifier_pb2
@@ -18,7 +19,7 @@ import mongo_store_pb2_grpc
 import relevance_scorer_pb2
 import relevance_scorer_pb2_grpc
 from datetime import datetime, timedelta
-from redis_helper import get_from_cache, set_in_cache,get_recent_products
+from redis_helper import get_from_cache, set_in_cache,get_recent_products,get_redis_client
 from review_recommendation import calculate_enhanced_recommendation
 app = Flask(__name__)
 
@@ -418,7 +419,7 @@ def health_check():
     return jsonify({
         'status': 'healthy',
         'service': 'flask-app',
-        'timestamp': datetime.now().isoformat()
+        'timestamp': datetime.utcnow().isoformat()
     }), 200
 
 
@@ -430,101 +431,227 @@ def readiness_check():
     Validates that all critical gRPC services are reachable
     If this fails, Kubernetes will stop sending traffic to this pod
     """
+    start_time = time.time()
     
     health_status = {
         'status': 'ready',
         'service': 'flask-app',
-        'timestamp': datetime.now().isoformat(),
+        'timestamp': datetime.utcnow().isoformat(),
         'checks': {}
     }
     
     all_healthy = True
     
-    # Check Review Classifier service
-    try:
-        review_channel = grpc.insecure_channel(
-            f"{os.getenv('REVIEW_SERVICE_HOST', 'review-classifier')}:{os.getenv('REVIEW_SERVICE_PORT', '50051')}",
-            options=[('grpc.keepalive_timeout_ms', 5000)]
-        )
-        # Try to connect with 2 second timeout
-        grpc.channel_ready_future(review_channel).result(timeout=2)
-        review_channel.close()
-        health_status['checks']['review_classifier'] = 'healthy'
-    except Exception as e:
-        health_status['checks']['review_classifier'] = f'unhealthy: {str(e)}'
-        all_healthy = False
+    # Service configurations to check
+    services_to_check = [
+        {
+            'name': 'review_classifier',
+            'host': os.getenv('REVIEW_SERVICE_HOST', 'review-classifier-service'),
+            'port': os.getenv('REVIEW_SERVICE_PORT', '50051')
+        },
+        {
+            'name': 'relevance_scorer',
+            'host': os.getenv('RELEVANCE_SERVICE_HOST', 'relevance-scorer-service'),
+            'port': os.getenv('RELEVANCE_SERVICE_PORT', '50052')
+        },
+        {
+            'name': 'scraper',
+            'host': os.getenv('SCRAPER_SERVICE_HOST', 'scraper-service'),
+            'port': os.getenv('SCRAPER_SERVICE_PORT', '50053')
+        },
+        {
+            'name': 'mongo_store',
+            'host': os.getenv('DATABASE_SERVICE_HOST', 'mongo-store-service'),
+            'port': os.getenv('DATABASE_SERVICE_PORT', '50054')
+        }
+    ]
     
-    # Check Relevance Scorer service
-    try:
-        relevance_channel = grpc.insecure_channel(
-            f"{os.getenv('RELEVANCE_SERVICE_HOST', 'relevance-scorer')}:{os.getenv('RELEVANCE_SERVICE_PORT', '50052')}",
-            options=[('grpc.keepalive_timeout_ms', 5000)]
-        )
-        grpc.channel_ready_future(relevance_channel).result(timeout=2)
-        relevance_channel.close()
-        health_status['checks']['relevance_scorer'] = 'healthy'
-    except Exception as e:
-        health_status['checks']['relevance_scorer'] = f'unhealthy: {str(e)}'
-        all_healthy = False
+    # Check each gRPC service
+    for service in services_to_check:
+        try:
+            channel = grpc.insecure_channel(
+                f"{service['host']}:{service['port']}",
+                options=[
+                    ('grpc.keepalive_timeout_ms', 5000),
+                    ('grpc.keepalive_time_ms', 10000)
+                ]
+            )
+            grpc.channel_ready_future(channel).result(timeout=2)
+            channel.close()
+            health_status['checks'][service['name']] = 'healthy'
+        except grpc.FutureTimeoutError:
+            health_status['checks'][service['name']] = 'unhealthy'
+            all_healthy = False
+        except Exception as e:
+            health_status['checks'][service['name']] = 'unhealthy'
+            all_healthy = False
     
-    # Check Scraper service
+    # Check Redis (cache - not critical for readiness)
     try:
-        scraper_channel = grpc.insecure_channel(
-            f"{os.getenv('SCRAPER_SERVICE_HOST', 'scraper')}:{os.getenv('SCRAPER_SERVICE_PORT', '50053')}",
-            options=[('grpc.keepalive_timeout_ms', 5000)]
-        )
-        grpc.channel_ready_future(scraper_channel).result(timeout=2)
-        scraper_channel.close()
-        health_status['checks']['scraper'] = 'healthy'
-    except Exception as e:
-        health_status['checks']['scraper'] = f'unhealthy: {str(e)}'
-        all_healthy = False
-    
-    # Check Mongo Store service
-    try:
-        database_channel = grpc.insecure_channel(
-            f"{os.getenv('DATABASE_SERVICE_HOST', 'mongo-store')}:{os.getenv('DATABASE_SERVICE_PORT', '50054')}",
-            options=[('grpc.keepalive_timeout_ms', 5000)]
-        )
-        grpc.channel_ready_future(database_channel).result(timeout=2)
-        database_channel.close()
-        health_status['checks']['mongo_store'] = 'healthy'
-    except Exception as e:
-        health_status['checks']['mongo_store'] = f'unhealthy: {str(e)}'
-        all_healthy = False
-    
-    # Check Redis (optional - comment out if you want)
-    try:
-        import redis
-        redis_client = redis.Redis(
-            host=os.getenv('REDIS_HOST', 'redis'),
-            port=int(os.getenv('REDIS_PORT', 6379)),
-            socket_connect_timeout=2,
-            socket_timeout=2
-        )
+        redis_client = get_redis_client()  # Use your existing function
         redis_client.ping()
         health_status['checks']['redis'] = 'healthy'
     except Exception as e:
-        health_status['checks']['redis'] = f'unhealthy: {str(e)}'
+        health_status['checks']['redis'] = 'unhealthy'
         # Redis is cache, not critical - don't fail readiness for Redis
         # all_healthy = False  # Uncomment if Redis is critical
+    
+    # Calculate response time
+    response_time_ms = round((time.time() - start_time) * 1000, 2)
+    health_status['response_time_ms'] = response_time_ms
     
     # Return status
     if all_healthy:
         health_status['status'] = 'ready'
         return jsonify(health_status), 200
     else:
-        health_status['status'] = 'not ready'
+        health_status['status'] = 'not_ready'
         return jsonify(health_status), 503
 
 
 @app.route('/healthz')
 def healthz():
     """
-    Alternative health endpoint (some K8s setups prefer /healthz)
-    Same as /health
+    Detailed health status - for monitoring dashboards and debugging
+    Used by: Prometheus, Grafana, monitoring tools
+    Returns: Comprehensive service health + latency metrics
     """
-    return health_check()
+    start_time = time.time()
+    
+    health_data = {
+        'status': 'healthy',
+        'service': 'flask-app',
+        'version': '1.0.0',  # Update with your version
+        'timestamp': datetime.utcnow().isoformat(),
+        'summary': {},
+        'services': {}
+    }
+    
+    # Service configurations to check with detailed info
+    services_to_check = [
+        {
+            'name': 'review_classifier',
+            'host': os.getenv('REVIEW_SERVICE_HOST', 'review-classifier-service'),
+            'port': os.getenv('REVIEW_SERVICE_PORT', '50051'),
+            'type': 'grpc'
+        },
+        {
+            'name': 'relevance_scorer',
+            'host': os.getenv('RELEVANCE_SERVICE_HOST', 'relevance-scorer-service'),
+            'port': os.getenv('RELEVANCE_SERVICE_PORT', '50052'),
+            'type': 'grpc'
+        },
+        {
+            'name': 'scraper',
+            'host': os.getenv('SCRAPER_SERVICE_HOST', 'scraper-service'),
+            'port': os.getenv('SCRAPER_SERVICE_PORT', '50053'),
+            'type': 'grpc'
+        },
+        {
+            'name': 'mongo_store',
+            'host': os.getenv('DATABASE_SERVICE_HOST', 'mongo-store-service'),
+            'port': os.getenv('DATABASE_SERVICE_PORT', '50054'),
+            'type': 'grpc'
+        }
+    ]
+    
+    # Check each gRPC service with latency
+    for service in services_to_check:
+        svc_start = time.time()
+        try:
+            channel = grpc.insecure_channel(
+                f"{service['host']}:{service['port']}",
+                options=[
+                    ('grpc.keepalive_timeout_ms', 5000),
+                    ('grpc.keepalive_time_ms', 10000)
+                ]
+            )
+            grpc.channel_ready_future(channel).result(timeout=2)
+            channel.close()
+            latency_ms = round((time.time() - svc_start) * 1000, 2)
+            
+            health_data['services'][service['name']] = {
+                'status': 'up',
+                'type': service['type'],
+                'endpoint': f"{service['host']}:{service['port']}",
+                'latency_ms': latency_ms
+            }
+        except grpc.FutureTimeoutError:
+            health_data['services'][service['name']] = {
+                'status': 'timeout',
+                'type': service['type'],
+                'endpoint': f"{service['host']}:{service['port']}",
+                'error': 'Connection timeout (2s)'
+            }
+            health_data['status'] = 'degraded'
+        except Exception as e:
+            health_data['services'][service['name']] = {
+                'status': 'down',
+                'type': service['type'],
+                'endpoint': f"{service['host']}:{service['port']}",
+                'error': str(e)[:100]
+            }
+            health_data['status'] = 'degraded'
+    
+    # Check Redis with latency
+    redis_start = time.time()
+    try:
+        redis_client = get_redis_client()  # Use your existing function
+        redis_client.ping()
+        redis_latency = round((time.time() - redis_start) * 1000, 2)
+        
+        # Get Redis connection info
+        redis_host = os.getenv('REDIS_HOST', 'redis-service')
+        redis_port = os.getenv('REDIS_PORT', '6379')
+        
+        health_data['services']['redis'] = {
+            'status': 'up',
+            'type': 'cache',
+            'endpoint': f"{redis_host}:{redis_port}",
+            'latency_ms': redis_latency
+        }
+    except Exception as e:
+        redis_host = os.getenv('REDIS_HOST', 'redis-service')
+        redis_port = os.getenv('REDIS_PORT', '6379')
+        
+        health_data['services']['redis'] = {
+            'status': 'down',
+            'type': 'cache',
+            'endpoint': f"{redis_host}:{redis_port}",
+            'error': str(e)[:100]
+        }
+        # Redis down doesn't make overall status unhealthy (it's cache)
+    
+    # Calculate summary
+    total_services = len(health_data['services'])
+    healthy_services = sum(1 for s in health_data['services'].values() if s['status'] == 'up')
+    
+    health_data['summary'] = {
+        'total_services': total_services,
+        'healthy': healthy_services,
+        'unhealthy': total_services - healthy_services,
+        'health_percentage': round((healthy_services / total_services * 100), 1) if total_services > 0 else 0
+    }
+    
+    # Update overall status based on critical services
+    critical_services = ['review_classifier', 'relevance_scorer', 'scraper', 'mongo_store']
+    critical_healthy = sum(
+        1 for name in critical_services 
+        if health_data['services'].get(name, {}).get('status') == 'up'
+    )
+    
+    if critical_healthy == len(critical_services):
+        health_data['status'] = 'healthy'
+    elif critical_healthy > 0:
+        health_data['status'] = 'degraded'
+    else:
+        health_data['status'] = 'unhealthy'
+    
+    # Total response time
+    total_response_time = round((time.time() - start_time) * 1000, 2)
+    health_data['response_time_ms'] = total_response_time
+    
+    return jsonify(health_data), 200
 
 
 # Optional: Startup probe (for slow-starting applications)

@@ -28,6 +28,13 @@ const TEST_PRODUCTS = [
   'https://www.amazon.sg/JETech-Protector-Nintendo-Tempered-Anti-Scratch/dp/B0F43B9RVV/',
   'https://www.amazon.sg/Apple-MXP63ZA-A-AirPods-4/dp/B0DGJ2X3QV/',
   'https://www.amazon.sg/Anker-Portable-Charger-Retractable-Flight-Approved/dp/B0DCBB2YTR/',
+  'https://www.amazon.sg/dp/B0FQFL3ZRZ',
+  'https://www.amazon.sg/Canon-Products-2996C002-CanoScan-Scanner/dp/B07G5YBS1W',
+  'https://www.amazon.sg/UGREEN-Charger-Adapter-Compatible-Galaxy/dp/B0913BHL7V',
+  'https://www.amazon.sg/Franklin-Sports-Pro-Pickleball-Paddle/dp/B0F9WH1VZY',
+  'https://www.amazon.sg/Franklin-Sports-Pro-Pickleball-Paddle/dp/B0F9WCD4NW',
+  'https://www.amazon.sg/Logitech-Programmable-Backlighting-Bluetooth-Rechargeable/dp/B0C6K19YBH',
+  'https://www.amazon.sg/dp/B0C6JYBDZP/'
 ];
 
 export default function () {

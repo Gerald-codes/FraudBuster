@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Enhanced Load Test with Per-Service K8s Metrics Collection
-# Generates comprehensive HTML report with per-service graphs
+# Generates comprehensive HTML report with CPU PERCENTAGE graphs
 
 set -e
 
@@ -120,7 +120,7 @@ python3 - <<'PYTHON_SCRIPT'
 #!/usr/bin/env python3
 """
 Enhanced Report Generator - Per-Service Autoscaling Visualization
-Shows individual microservice scaling behavior over time
+Shows CPU as PERCENTAGE of requested resources
 """
 
 import json
@@ -168,7 +168,7 @@ for hpa_file in hpa_files:
             current_replicas = status.get('currentReplicas', 0)
             desired_replicas = status.get('desiredReplicas', 0)
             
-            # Get CPU utilization (FIXED - properly navigate through structure)
+            # Get CPU utilization
             cpu_utilization = 0
             current_metrics = status.get('currentMetrics', [])
             for metric in current_metrics:
@@ -189,17 +189,31 @@ for hpa_file in hpa_files:
 for service in service_timelines:
     service_timelines[service] = sorted(service_timelines[service], key=lambda x: x['timestamp'])
 
-print(f"Processed {len(service_timelines)} services:")
+print(f"Processed {len(service_timelines)} services with HPA:")
 for service, timeline in service_timelines.items():
     min_r = min(t['replicas'] for t in timeline) if timeline else 0
     max_r = max(t['replicas'] for t in timeline) if timeline else 0
     print(f"   - {service}: {len(timeline)} data points (scaled {min_r} -> {max_r})")
 
-# Parse pod metrics for ALL pods (including redis, mongo, etc.)
+# Parse pod metrics for ALL pods - CALCULATE PERCENTAGE
 metrics_files = sorted(glob.glob('metrics-*.txt'))
-all_services_cpu = {}  # service_name -> [{timestamp, avg_cpu, pod_count}, ...]
+all_services_cpu = {}  # service_name -> [{timestamp, avg_cpu_millicores, avg_cpu_percent, pod_count}, ...]
 
-print(f"Processing {len(metrics_files)} metrics snapshots...")
+# Define CPU requests per service (in millicores)
+# TODO: Update these values to match your actual deployment YAML files
+CPU_REQUESTS = {
+    'flask-app': 500,
+    'mongo-store': 100,
+    'mongo': 200,
+    'redis': 100,
+    'relevance-scorer': 500,
+    'review-classifier': 500,
+    'scraper': 100,
+    'scheduler': 250
+}
+
+print(f"\nProcessing {len(metrics_files)} metrics snapshots...")
+print(f"Using CPU requests: {CPU_REQUESTS}")
 
 for metrics_file in metrics_files:
     timestamp = int(metrics_file.split('-')[1].split('.')[0])
@@ -210,31 +224,37 @@ for metrics_file in metrics_files:
             parts = line.split()
             if len(parts) >= 3:
                 pod_name = parts[0]
-                # Extract service name from pod name (e.g., flask-app-xxx -> flask-app)
+                # Extract service name from pod name
                 service = '-'.join(pod_name.split('-')[:-2]) if '-' in pod_name else pod_name
                 
                 cpu_str = parts[1].replace('m', '')
                 
                 try:
-                    cpu = int(cpu_str)
+                    cpu_millicores = int(cpu_str)
                     
                     if service not in service_data:
-                        service_data[service] = {'cpus': [], 'count': 0}
+                        service_data[service] = {'cpus_millicores': [], 'count': 0}
                     
-                    service_data[service]['cpus'].append(cpu)
+                    service_data[service]['cpus_millicores'].append(cpu_millicores)
                     service_data[service]['count'] += 1
                 except ValueError:
                     pass
     
-    # Calculate averages and store
+    # Calculate averages and store (both millicores AND percentage)
     for service, data in service_data.items():
         if service not in all_services_cpu:
             all_services_cpu[service] = []
         
-        avg_cpu = sum(data['cpus']) / len(data['cpus']) if data['cpus'] else 0
+        avg_cpu_millicores = sum(data['cpus_millicores']) / len(data['cpus_millicores']) if data['cpus_millicores'] else 0
+        
+        # Calculate percentage based on CPU request
+        cpu_request = CPU_REQUESTS.get(service, 500)  # Default to 500m if unknown
+        avg_cpu_percent = (avg_cpu_millicores / cpu_request) * 100 if cpu_request > 0 else 0
+        
         all_services_cpu[service].append({
             'timestamp': timestamp,
-            'avg_cpu_millicores': avg_cpu,
+            'avg_cpu_millicores': avg_cpu_millicores,
+            'avg_cpu_percent': avg_cpu_percent,
             'pod_count': data['count']
         })
 
@@ -242,9 +262,13 @@ for metrics_file in metrics_files:
 for service in all_services_cpu:
     all_services_cpu[service] = sorted(all_services_cpu[service], key=lambda x: x['timestamp'])
 
-print(f"Processed CPU metrics for {len(all_services_cpu)} services:")
+print(f"\nProcessed CPU metrics for {len(all_services_cpu)} services:")
 for service, timeline in sorted(all_services_cpu.items()):
-    print(f"   - {service}: {len(timeline)} data points")
+    if timeline:
+        avg_pct = sum(t['avg_cpu_percent'] for t in timeline) / len(timeline)
+        avg_mc = sum(t['avg_cpu_millicores'] for t in timeline) / len(timeline)
+        max_pct = max(t['avg_cpu_percent'] for t in timeline)
+        print(f"   - {service}: {len(timeline)} points | avg {avg_pct:.1f}% ({avg_mc:.0f}m) | peak {max_pct:.1f}%")
 
 # Extract k6 metrics
 http_req_duration = k6_data['metrics']['http_req_duration']['values']
@@ -254,7 +278,6 @@ vus_max = k6_data['metrics']['vus_max']['values']['max']
 
 # Prepare chart data
 if service_timelines or all_services_cpu:
-    # Get base timestamp from either HPA or metrics data
     timestamps_sources = []
     if service_timelines:
         timestamps_sources.extend([t['timestamp'] for timeline in service_timelines.values() for t in timeline])
@@ -265,7 +288,6 @@ if service_timelines or all_services_cpu:
     all_timestamps = sorted(set(timestamps_sources))
     time_labels = [f"{(ts - base_timestamp)//60}m{(ts - base_timestamp)%60}s" for ts in all_timestamps]
     
-    # Extended service colors - includes services without HPA
     service_colors = {
         'flask-app': 'rgb(102, 126, 234)',
         'mongo-store': 'rgb(255, 99, 132)',
@@ -286,7 +308,7 @@ html = f"""
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Fraud Buster - Per-Service Autoscaling Report</title>
+    <title>Fraud Buster - Per-Service Autoscaling Report (CPU %)</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <style>
         body {{
@@ -379,6 +401,21 @@ html = f"""
             height: 20px;
             border-radius: 4px;
         }}
+        .threshold-box {{
+            display: flex;
+            gap: 20px;
+            margin: 20px 0;
+            padding: 15px;
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            border-radius: 4px;
+        }}
+        .threshold-item {{
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+        }}
         table {{
             width: 100%;
             border-collapse: collapse;
@@ -405,7 +442,7 @@ html = f"""
     <div class="container">
         <div class="header">
             <h1>Fraud Buster - Per-Service Autoscaling Report</h1>
-            <p>Detailed Microservice Scaling Analysis</p>
+            <p>CPU Shown as Percentage of Requested Resources</p>
             <p style="font-size: 0.9em; opacity: 0.8;">Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
         </div>
         
@@ -443,16 +480,17 @@ html = f"""
                 <div class="legend">
 """
 
-# Show all services from both HPA and CPU metrics
 all_tracked_services = set(service_timelines.keys()) | set(all_services_cpu.keys())
 for service in sorted(all_tracked_services):
     color = service_colors.get(service, '#666')
     has_hpa = service in service_timelines
-    hpa_indicator = " (HPA)" if has_hpa else ""
+    hpa_indicator = " (HPA enabled)" if has_hpa else ""
+    cpu_req = CPU_REQUESTS.get(service, 'unknown')
     html += f"""
                     <div class="legend-item">
                         <div class="legend-color" style="background: {color};"></div>
                         <strong>{service}{hpa_indicator}</strong>
+                        <span style="color: #999; font-size: 0.9em;">({cpu_req}m request)</span>
                     </div>
 """
 
@@ -470,8 +508,22 @@ html += """
             </div>
             
             <div class="section">
-                <h2>2. CPU Utilization Per Service (All Pods)</h2>
-                <p style="color: #666; margin-bottom: 20px;">CPU usage in millicores for all microservices including redis and mongodb</p>
+                <h2>2. CPU Utilization Per Service (% of Request)</h2>
+                <p style="color: #666; margin-bottom: 20px;">CPU usage as percentage of requested resources - shows how efficiently each service uses its allocated CPU</p>
+                <div class="threshold-box">
+                    <div class="threshold-item">
+                        <span style="color: #48bb78;">● 0-50%: Low utilization</span>
+                    </div>
+                    <div class="threshold-item">
+                        <span style="color: #ed8936;">● 50-75%: Moderate load</span>
+                    </div>
+                    <div class="threshold-item">
+                        <span style="color: #f56565;">● 75-100%: High (triggers HPA)</span>
+                    </div>
+                    <div class="threshold-item">
+                        <span style="color: #e53e3e;">● >100%: Over-limit (throttled)</span>
+                    </div>
+                </div>
                 <div class="chart-container">
                     <canvas id="cpuUtilizationChart"></canvas>
                 </div>
@@ -516,7 +568,6 @@ for service in sorted(service_timelines.keys()):
 """
     
     prev_replicas = 0
-    # Show every 3rd data point to avoid huge tables
     display_timeline = timeline[::max(1, len(timeline)//30)]
     
     for t in display_timeline:
@@ -525,11 +576,11 @@ for service in sorted(service_timelines.keys()):
         seconds = time_offset % 60
         
         if t['replicas'] > prev_replicas:
-            event = '<span class="scale-up">UP: Scaled Up</span>'
+            event = '<span class="scale-up">▲ Scaled Up</span>'
         elif t['replicas'] < prev_replicas:
-            event = '<span class="scale-down">DOWN: Scaled Down</span>'
+            event = '<span class="scale-down">▼ Scaled Down</span>'
         else:
-            event = 'STABLE'
+            event = '— Stable'
         
         html += f"""
                     <tr>
@@ -560,7 +611,6 @@ html += """
                 datasets: [
 """
 
-# Add dataset for each service
 for service in sorted(service_timelines.keys()):
     timeline = service_timelines[service]
     color = service_colors.get(service, '#666')
@@ -610,7 +660,7 @@ html += """
             }
         });
         
-        // Chart 2: CPU Utilization Per Service (ALL services including redis, mongo)
+        // Chart 2: CPU Utilization as PERCENTAGE
         new Chart(document.getElementById('cpuUtilizationChart'), {
             type: 'line',
             data: {
@@ -618,12 +668,11 @@ html += """
                 datasets: [
 """
 
-# Add CPU dataset for ALL services (from metrics, not just HPA)
+# Use PERCENTAGE data instead of millicores
 for service in sorted(all_services_cpu.keys()):
     timeline = all_services_cpu[service]
     color = service_colors.get(service, '#666')
-    # CPU data in millicores (average per pod)
-    cpu_data = [t['avg_cpu_millicores'] for t in timeline]
+    cpu_data = [round(t['avg_cpu_percent'], 1) for t in timeline]  # USE PERCENTAGE
     
     html += f"""
                     {{
@@ -646,7 +695,24 @@ html += """
                 scales: {
                     y: {
                         beginAtZero: true,
-                        title: { display: true, text: 'CPU (millicores)', font: { size: 14 } }
+                        max: 150,
+                        title: { display: true, text: 'CPU Usage (% of Request)', font: { size: 14 } },
+                        ticks: {
+                            callback: function(value) {
+                                return value + '%';
+                            }
+                        },
+                        grid: {
+                            color: function(context) {
+                                if (context.tick.value === 75) return 'rgba(255, 159, 64, 0.4)';
+                                if (context.tick.value === 100) return 'rgba(255, 99, 132, 0.4)';
+                                return 'rgba(0, 0, 0, 0.1)';
+                            },
+                            lineWidth: function(context) {
+                                if (context.tick.value === 75 || context.tick.value === 100) return 2;
+                                return 1;
+                            }
+                        }
                     },
                     x: {
                         title: { display: true, text: 'Time', font: { size: 14 } }
@@ -655,18 +721,37 @@ html += """
                 plugins: {
                     title: { 
                         display: true, 
-                        text: 'CPU Utilization by Service (includes redis, mongo)',
+                        text: 'CPU Utilization (% of Requested Resources)',
                         font: { size: 16 }
+                    },
+                    subtitle: {
+                        display: true,
+                        text: '75% = HPA threshold | 100% = CPU request limit',
+                        font: { size: 12, style: 'italic' },
+                        color: '#666',
+                        padding: { bottom: 10 }
                     },
                     legend: {
                         display: true,
                         position: 'top'
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.dataset.label || '';
+                                if (label) {
+                                    label += ': ';
+                                }
+                                label += context.parsed.y.toFixed(1) + '%';
+                                return label;
+                            }
+                        }
                     }
                 }
             }
         });
         
-        // Chart 3: Virtual Users (from k6 stages)
+        // Chart 3: Virtual Users
         new Chart(document.getElementById('vusChart'), {
             type: 'line',
             data: {
@@ -714,11 +799,11 @@ html += """
 with open('per-service-report.html', 'w') as f:
     f.write(html)
 
-print(f"\nPer-service report generated: per-service-report.html")
+print(f"\n✅ Per-service report generated: per-service-report.html")
 print(f"   Services with HPA: {len(service_timelines)}")
 print(f"   Services tracked (CPU): {len(all_services_cpu)}")
-print(f"   Total HPA data points: {sum(len(t) for t in service_timelines.values())}")
-print(f"   HPA snapshots: {len(hpa_files)}")
+print(f"   Showing CPU as PERCENTAGE of requested resources")
+print(f"   Total data points: {sum(len(t) for t in all_services_cpu.values())}")
 
 PYTHON_SCRIPT
 
@@ -731,13 +816,17 @@ echo "Reports generated in: $OUTPUT_DIR/"
 echo ""
 echo "  1. summary.html                 - k6 built-in report"
 echo "  2. summary.json                 - k6 raw data"
-echo "  3. per-service-report.html      - ENHANCED: Per-service graphs & scaling"
-echo "  4. k6-output.log               - Full test output"
-echo "  5. initial-state.txt           - Pre-test K8s state"
-echo "  6. final-state.txt             - Post-test K8s state"
-echo "  7. hpa-*.json                  - HPA snapshots (every 5s)"
-echo "  8. pods-*.json                 - Pod snapshots"
-echo "  9. metrics-*.txt               - Resource usage snapshots"
+echo "  3. per-service-report.html      - ENHANCED: CPU as % of request"
+echo "  4. k6-output.log                - Full test output"
+echo "  5. initial-state.txt            - Pre-test K8s state"
+echo "  6. final-state.txt              - Post-test K8s state"
+echo "  7. hpa-*.json                   - HPA snapshots (every 5s)"
+echo "  8. pods-*.json                  - Pod snapshots"
+echo "  9. metrics-*.txt                - Resource usage snapshots"
+echo ""
+echo "✅ CPU now shown as PERCENTAGE of requested resources"
+echo "   75% threshold line = HPA trigger point"
+echo "   100% line = CPU request limit"
 echo ""
 echo "=========================================="
 echo ""
