@@ -88,6 +88,7 @@ services:
       - PYTHONUNBUFFERED=1
       - SCRAPER_SERVICE_HOST=0.0.0.0
       - SCRAPER_SERVICE_PORT=50053
+      - SCRAPER_API_KEY=${SCRAPER_API_KEY:?Set SCRAPER_API_KEY in .env (see .env.example)}
     ports:
       - "50053:50053"
     networks:
@@ -152,7 +153,8 @@ services:
       - relevance-scorer
       - scraper
       - mongo-store
-    restart: unless-stopped
+    # One-shot job (a CronJob on k8s). Re-run manually with: docker compose run --rm scheduler
+    restart: "no"
 
 networks:
   app-network:

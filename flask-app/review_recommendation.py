@@ -113,12 +113,12 @@ def calculate_enhanced_recommendation(
     else:
         insights.append(f"✅ Strong authenticity: {authentic_percentage:.1f}% of analyzed reviews are genuine")
     
-    # Relevance insights
-    if relevance_score < 0.2:
+    # Relevance insights (relevance_score is 0-100 scale)
+    if relevance_score < 20:
         insights.append(f"🚨 Reviews show very low relevance to product features")
-    elif relevance_score < 0.4:
+    elif relevance_score < 40:
         insights.append(f"⚠️ Reviews may not focus on key product features")
-    elif relevance_score >= 0.6:
+    elif relevance_score >= 60:
         insights.append(f"✅ Reviews are highly relevant to product features")
     
     # Sample size context

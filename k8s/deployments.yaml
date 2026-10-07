@@ -230,6 +230,11 @@ spec:
           value: "0.0.0.0"
         - name: SCRAPER_SERVICE_PORT
           value: "50053"
+        - name: SCRAPER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: scraper-api
+              key: SCRAPER_API_KEY
         envFrom:
         - configMapRef:
             name: app-config

@@ -14,7 +14,7 @@ Scraper gRPC service (inbound-only).
 ENV (defaults shown):
   SCRAPER_SERVICE_HOST=0.0.0.0
   SCRAPER_SERVICE_PORT=50053
-  SCRAPER_API_KEY=<your_key>
+  SCRAPER_API_KEY=<your_key>   (required; set in .env for docker compose, or the scraper-api secret on k8s)
 """
 import os
 import re
@@ -34,11 +34,20 @@ def extract_asin_from_url(url: str):
     return m.group(1) if m else None
 
 
+SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "")
+
+
 def scrape_amazon_reviews(url: str):
     asin = extract_asin_from_url(url)
-    payload = {"api_key": '129780965061a9ff0e988ed107f24417', "asin": asin, "country": "sg", "tld": "sg"}
-    r = requests.get("https://api.scraperapi.com/structured/amazon/product", params=payload)
-    r.raise_for_status()
+    if not asin:
+        raise ValueError("Could not find a product ASIN in the URL (expected .../dp/XXXXXXXXXX)")
+    if not SCRAPER_API_KEY:
+        raise RuntimeError("SCRAPER_API_KEY is not set")
+    payload = {"api_key": SCRAPER_API_KEY, "asin": asin, "country": "sg", "tld": "sg"}
+    r = requests.get("https://api.scraperapi.com/structured/amazon/product", params=payload, timeout=90)
+    if not r.ok:
+        # Don't use raise_for_status(): its message includes the request URL, which contains the API key
+        raise RuntimeError(f"ScraperAPI returned HTTP {r.status_code} for ASIN {asin}")
     data = r.json()
 
     # average_rating = data.get("average_rating", 0)
@@ -69,18 +78,32 @@ def scrape_amazon_reviews(url: str):
     return cleaned
 
 
+def strip_read_more(text: str) -> str:
+    """Remove a trailing 'Read more' link label if ScraperAPI includes one."""
+    text = text.rstrip()
+    if text.endswith("Read more"):
+        text = text[: -len("Read more")].rstrip()
+    return text
+
+
 class ScraperService(scraper_pb2_grpc.ScraperServiceServicer):
     def ScrapeAndStore(self, request, context):
         """For backward-compat we keep the same RPC name/response fields.
         We no longer store; app_grpc.py will do it. matched/modified/upserted=0 here.
         """
-        cleaned = scrape_amazon_reviews(request.url)
+        try:
+            cleaned = scrape_amazon_reviews(request.url)
+        except ValueError as e:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e))
+        except Exception as e:
+            print(f"[grpc][scraper] scrape failed: {e}", flush=True)
+            context.abort(grpc.StatusCode.UNAVAILABLE, str(e))
         review_msgs = [
             scraper_pb2.ReviewData(
                 asin=cleaned["asin"],
                 product_name=cleaned["product_name"],
                 reviewer_name=r["reviewer_name"],
-                review_text=r["review_text"][:-9],
+                review_text=strip_read_more(r["review_text"]),
                 url=cleaned["url"],
             ) for r in cleaned["reviews"]
         ]

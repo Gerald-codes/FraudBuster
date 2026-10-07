@@ -81,6 +81,10 @@
             <button type="submit">Analyze Reviews</button>
         </form>
 
+        {% if error %}
+        <div class="error-message" role="alert">{{ error }}</div>
+        {% endif %}
+
         <!-- NEW: Top 5 Products Section -->
         {% if top_products %}
         <div class="top-products-section">

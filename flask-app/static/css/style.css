@@ -605,6 +605,15 @@ th {
             font-weight: 600;
         }
 
+        .error-message {
+            margin: -15px 0 30px;
+            padding: 15px 20px;
+            background: #ffebee;
+            border-left: 4px solid #f44336;
+            border-radius: 8px;
+            color: #c62828;
+        }
+
         /* Breakdown Section */
         .breakdown-section {
             background: white;

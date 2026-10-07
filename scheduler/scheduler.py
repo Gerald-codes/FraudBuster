@@ -25,7 +25,6 @@ from review_recommendation import calculate_enhanced_recommendation
 
 # URLs to refresh
 MONITORED_URLS = [
-    "https://www.amazon.sg//LENCENT-International-Retractable-Universal-Worldwide/dp/B0DKHP2YXJ/ref=zg_bs_g_electronics_d_sccl_6/356-5061567-8309331?psc=1",
     "https://www.amazon.sg/UGREEN-Charging-Compatible-Matebook-Chromebook/dp/B08D6NCQ1Z/ref=zg_bs_g_electronics_d_sccl_2/356-5061567-8309331?th=1",
     "https://www.amazon.sg/LENCENT-Extension-Outlets-Braided-Office/dp/B08LPD7ZGT/ref=zg_bs_g_electronics_d_sccl_3/356-5061567-8309331?th=1",
     "https://www.amazon.sg/UGREEN-Ethernet-2000MHz-Compatible-Extender/dp/B0875NB89J/ref=zg_bs_g_electronics_d_sccl_4/356-5061567-8309331?th=1",

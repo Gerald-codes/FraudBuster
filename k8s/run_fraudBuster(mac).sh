@@ -54,6 +54,16 @@ echo "5. Come back here to deploy your app"
 echo "==> 3) Applying manifests (ns -> cfg -> pvc -> deploy -> svc -> ingress -> hpa)..."
 kubectl apply -f namespace.yaml
 kubectl apply -f configmap.yaml
+if [ -z "${SCRAPER_API_KEY:-}" ] && [ -f ../.env ]; then
+  SCRAPER_API_KEY=$(grep -E '^SCRAPER_API_KEY=' ../.env | cut -d= -f2-)
+fi
+if [ -z "${SCRAPER_API_KEY:-}" ]; then
+  echo "ERROR: SCRAPER_API_KEY is not set. Export it or add it to .env in the project root." >&2
+  exit 1
+fi
+kubectl -n "$NS" create secret generic scraper-api \
+  --from-literal=SCRAPER_API_KEY="$SCRAPER_API_KEY" \
+  --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f mongo-pvc.yaml
 kubectl apply -f deployments.yaml
 kubectl apply -f services.yaml

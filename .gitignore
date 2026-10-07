@@ -1,1 +1,4 @@
 /review-classifier/review_classifier_model
+__pycache__/
+*.pyc
+.env

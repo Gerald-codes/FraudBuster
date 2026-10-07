@@ -63,21 +63,34 @@ def index():
 
         print("no result found in cache")
         asin = extract_asin_from_url(amazon_url)
+        if not asin:
+            return render_template("index.html", result=None, top_products=top_products,
+                                   error="That doesn't look like an Amazon product link. It should contain /dp/ followed by the product code.")
         print(f"[LOOKUP] Checking database for ASIN: {asin}", flush=True)
-        
+
         # Step 3: Check database
         db_result = get_from_database(asin)
         if db_result:
             print(f"[DATABASE] Found existing analysis for ASIN: {asin}", flush=True)
             # Cache the database result for faster future lookups
+            cache_result(amazon_url, db_result)
             return render_template("index.html", result=db_result)
-        
 
-        
+
+
         print(f"[DATABASE] No existing analysis found, starting scrape...", flush=True)
-        
+
         # (1) Scrape via scraper gRPC — inbound-only service
-        product_name, reviews, feature_bullets,total_reviews,average_rating,asin = get_amazon_reviews(amazon_url)
+        try:
+            product_name, reviews, feature_bullets,total_reviews,average_rating,asin = get_amazon_reviews(amazon_url)
+        except grpc.RpcError as e:
+            print(f"[SCRAPER ERROR] {e.code()} - {e.details()}", flush=True)
+            return render_template("index.html", result=None, top_products=top_products,
+                                   error="We couldn't fetch that product from Amazon. It may no longer be listed, or the scraper is unavailable. Please try again later.")
+
+        if not reviews:
+            return render_template("index.html", result=None, top_products=top_products,
+                                   error=f"No Singapore reviews were found for \"{product_name or asin}\", so there's nothing to analyse.")
 
         # push_result contains counts; not strictly needed for UI
 
@@ -103,9 +116,17 @@ def index():
             print(f"[SUCCESS] Saved {db_result['reviews_saved']} reviews to database")
         else:
             print(f"[WARNING] Database save failed: {db_result.get('error')}")
+        cache_result(amazon_url, result)
         return render_template("index.html", result=result)
 
     return render_template("index.html", result=None,top_products=top_products)
+
+def cache_result(amazon_url, result):
+    """Best-effort cache write; Redis being down shouldn't break the response."""
+    try:
+        set_in_cache(amazon_url, result)
+    except Exception as e:
+        print(f"[REDIS] Cache write failed: {e}", flush=True)
 
 def get_amazon_reviews(url: str):
     """Call ScraperService.ScrapeAndStore (which now only scrapes) and return product_name, reviews, feature_bullets."""
@@ -155,7 +176,7 @@ def get_from_database(asin):
             p = product_resp.product
             rec = p.recommendation
             if is_data_stale(p.last_analyzed_at):
-                print(f"[CACHE] Data is stale (>5min), re-scraping...")
+                print(f"[CACHE] Data is stale (>8h), re-scraping...")
                 return False
             
             result = {
@@ -670,6 +691,6 @@ def startup_check():
 
 
 if __name__ == "__main__":
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    app.run(host='0.0.0.0', port=5000, debug=os.getenv('FLASK_DEBUG') == '1')
 
 

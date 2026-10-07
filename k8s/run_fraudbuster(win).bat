@@ -33,6 +33,12 @@ REM ==== Step 4: Deploy K8s resources ====
 cd k8s
 kubectl apply -f namespace.yaml
 kubectl apply -f configmap.yaml
+if not defined SCRAPER_API_KEY if exist ..\.env for /f "usebackq tokens=1,* delims==" %%A in ("..\.env") do if "%%A"=="SCRAPER_API_KEY" set "SCRAPER_API_KEY=%%B"
+if not defined SCRAPER_API_KEY (
+    echo ERROR: SCRAPER_API_KEY is not set. Set it or add it to .env in the project root.
+    exit /b 1
+)
+kubectl -n fraud-buster create secret generic scraper-api --from-literal=SCRAPER_API_KEY=%SCRAPER_API_KEY% --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f mongo-pvc.yaml
 kubectl apply -f deployments.yaml
 kubectl apply -f services.yaml
