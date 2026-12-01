@@ -2,3 +2,11 @@
 __pycache__/
 *.pyc
 .env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Load test output
+scenario-summary.json
+load-test-results-*/
