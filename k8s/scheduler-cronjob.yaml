@@ -31,7 +31,7 @@ spec:
           
           containers:
           - name: scheduler
-            image: caffeinatedkong/scheduler:latest
+            image: gerald031313/scheduler:latest
             imagePullPolicy: Always
             
             env:

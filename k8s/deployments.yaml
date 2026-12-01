@@ -120,7 +120,7 @@ spec:
     spec:
       containers:
       - name: review-classifier
-        image: caffeinatedkong/review-classifier:latest
+        image: gerald031313/review-classifier:latest
         ports:
         - containerPort: 50051
         env:
@@ -171,7 +171,7 @@ spec:
     spec:
       containers:
       - name: relevance-scorer
-        image: caffeinatedkong/relevance-scorer:latest
+        image: gerald031313/relevance-scorer:latest
         ports:
         - containerPort: 50052
         env:
@@ -222,7 +222,7 @@ spec:
     spec:
       containers:
       - name: scraper
-        image: caffeinatedkong/scraper:latest
+        image: gerald031313/scraper:latest
         ports:
         - containerPort: 50053
         env:
@@ -278,7 +278,7 @@ spec:
     spec:
       containers:
       - name: mongo-store
-        image: caffeinatedkong/mongo-store:latest
+        image: gerald031313/mongo-store:latest
         ports:
         - containerPort: 50054
         env:
@@ -329,7 +329,7 @@ spec:
     spec:
       containers:
       - name: flask-app
-        image: caffeinatedkong/flask-app:latest
+        image: gerald031313/flask-app:latest
         ports:
         - containerPort: 5000
         envFrom:
@@ -358,3 +358,38 @@ spec:
           limits:
             cpu: 500m      
             memory: 512Mi
+---
+# React dashboard (nginx). Proxies /api to the flask-app service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+  namespace: fraud-buster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dashboard
+  template:
+    metadata:
+      labels:
+        app: dashboard
+    spec:
+      containers:
+      - name: dashboard
+        image: gerald031313/dashboard:latest
+        ports:
+        - containerPort: 80
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi

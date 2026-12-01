@@ -1,0 +1,54 @@
+name: Publish images
+
+# Builds every image for linux/amd64 (Windows, Intel Macs) and linux/arm64
+# (Apple Silicon) and pushes them to Docker Hub as gerald031313/<service>.
+#
+# Needs two repository secrets (Settings -> Secrets and variables -> Actions):
+#   DOCKERHUB_USERNAME  gerald031313
+#   DOCKERHUB_TOKEN     a Docker Hub access token with Read & Write scope
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-images
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [flask-app, review-classifier, relevance-scorer, scraper, mongo-store, scheduler, dashboard]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # "latest" on main; the version (e.g. v1.2.0) on tags
+      - name: Pick tag
+        id: tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"; else echo "tag=latest" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: docker/bake-action@v6
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: ${{ matrix.target }}
+          push: true
+          set: |
+            *.cache-from=type=gha,scope=${{ matrix.target }}
+            *.cache-to=type=gha,mode=max,scope=${{ matrix.target }}

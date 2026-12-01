@@ -4,17 +4,27 @@ metadata:
   name: fraud-buster-ingress
   namespace: fraud-buster
   annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
+    # Fresh analyses scrape and classify every review, so allow long requests
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "180"
 spec:
   ingressClassName: nginx
   rules:
   - host: fraudbuster.local
     http:
       paths:
-      - path: /
+      # JSON API goes straight to the gateway
+      - path: /api
         pathType: Prefix
         backend:
           service:
             name: flask-app
             port:
               number: 5000
+      # Everything else is the React dashboard
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: dashboard
+            port:
+              number: 80
