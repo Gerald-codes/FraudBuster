@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: FraudBuster
+    folder: FraudBuster
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards
