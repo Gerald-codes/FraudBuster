@@ -30,8 +30,7 @@ RUN python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. mongo_sto
 COPY flask-app/app_grpc.py .
 COPY flask-app/review_recommendation.py .
 COPY flask-app/redis_helper.py .
-COPY flask-app/templates/ ./templates/
-COPY flask-app/static/ ./static/
+COPY flask-app/metrics.py .
 
 # Expose Flask port
 EXPOSE 5000

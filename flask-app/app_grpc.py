@@ -1,7 +1,7 @@
 # =============================================
 # FILE: app_grpc.py  (Flask CLIENT)
 # =============================================
-from flask import Flask, render_template, request
+from flask import Flask, request
 import grpc
 import json
 import os
@@ -21,7 +21,10 @@ import relevance_scorer_pb2_grpc
 from datetime import datetime, timedelta
 from redis_helper import get_from_cache, set_in_cache,get_recent_products,get_redis_client
 from review_recommendation import calculate_enhanced_recommendation
+from metrics import init_metrics, record_analysis, track_grpc
+
 app = Flask(__name__)
+init_metrics(app)
 
 # ---------------- gRPC endpoints (all connections centralized here) ----------------
 REVIEW_SERVICE_HOST = os.getenv('REVIEW_SERVICE_HOST', 'localhost')
@@ -49,77 +52,149 @@ def ch_db():
 # -----------------------------------------------------------------------------------
 
 
-@app.route("/", methods=["GET", "POST"])
-def index():
-    top_products = get_recent_products()
-    if request.method == "POST":
-        amazon_url = request.form["amazon_url"]
+# ---------------- Core analysis flow (used by the JSON API) ----------------
 
+class AnalysisError(Exception):
+    """A user-facing failure, with the HTTP status the JSON API should return."""
+
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def analyze_product(amazon_url: str):
+    """
+    Analyse an Amazon product URL: Redis cache -> MongoDB -> fresh scrape + scoring.
+
+    Returns (result_dict, source) where source is "cache", "database" or "fresh".
+    Raises AnalysisError for anything the user should see.
+    """
+    started = time.perf_counter()
+    amazon_url = (amazon_url or "").strip()
+
+    try:
         cached_result = get_from_cache(amazon_url)
-        if cached_result:
-            result = json.loads(cached_result)
-            print(f"cache result found! {result}")
-            return render_template("index.html", result=result)
+    except Exception as e:
+        print(f"[REDIS] Cache read failed: {e}", flush=True)
+        cached_result = None
+    if cached_result:
+        record_analysis("cache", started)
+        return json.loads(cached_result), "cache"
 
-        print("no result found in cache")
-        asin = extract_asin_from_url(amazon_url)
-        if not asin:
-            return render_template("index.html", result=None, top_products=top_products,
-                                   error="That doesn't look like an Amazon product link. It should contain /dp/ followed by the product code.")
-        print(f"[LOOKUP] Checking database for ASIN: {asin}", flush=True)
+    asin = extract_asin_from_url(amazon_url)
+    if not asin:
+        record_analysis("error", started)
+        raise AnalysisError("That doesn't look like an Amazon product link. It should contain /dp/ followed by the product code.")
 
-        # Step 3: Check database
-        db_result = get_from_database(asin)
-        if db_result:
-            print(f"[DATABASE] Found existing analysis for ASIN: {asin}", flush=True)
-            # Cache the database result for faster future lookups
-            cache_result(amazon_url, db_result)
-            return render_template("index.html", result=db_result)
+    print(f"[LOOKUP] Checking database for ASIN: {asin}", flush=True)
+    db_result = get_from_database(asin)
+    if db_result:
+        print(f"[DATABASE] Found existing analysis for ASIN: {asin}", flush=True)
+        cache_result(amazon_url, db_result)
+        record_analysis("database", started)
+        return db_result, "database"
+
+    print("[DATABASE] No existing analysis found, starting scrape...", flush=True)
+    try:
+        product_name, reviews, feature_bullets, total_reviews, average_rating, asin = get_amazon_reviews(amazon_url)
+    except grpc.RpcError as e:
+        print(f"[SCRAPER ERROR] {e.code()} - {e.details()}", flush=True)
+        record_analysis("error", started)
+        raise AnalysisError("We couldn't fetch that product from Amazon. It may no longer be listed, or the scraper is unavailable. Please try again later.", status=502)
+
+    if not reviews:
+        record_analysis("error", started)
+        raise AnalysisError(f"No Singapore reviews were found for \"{product_name or asin}\", so there's nothing to analyse.", status=404)
+
+    authentic_reviews_score, relevance_score = score_reviews(reviews, feature_bullets)
+    recommendation_result = calculate_enhanced_recommendation(authentic_reviews_score, relevance_score, average_rating, len(reviews), total_reviews)
+
+    result = {
+        "authentic_reviews_score": authentic_reviews_score,
+        "relevance_score": relevance_score,
+        "product_name": product_name,
+        "reviews": reviews,
+        "recommendation": recommendation_result,
+        "total_reviews": total_reviews,
+        "average_rating": average_rating,
+    }
+
+    save_result = save_analysis_to_db(asin, amazon_url, feature_bullets, result)
+    if save_result["success"]:
+        print(f"[SUCCESS] Saved {save_result['reviews_saved']} reviews to database", flush=True)
+    else:
+        print(f"[WARNING] Database save failed: {save_result.get('error')}", flush=True)
+
+    cache_result(amazon_url, result)
+    record_analysis("fresh", started)
+    return result, "fresh"
 
 
+@app.route("/", methods=["GET"])
+def root():
+    """The UI lives in the React dashboard; this service is the JSON API."""
+    return jsonify({
+        "service": "fraudbuster-gateway",
+        "endpoints": ["POST /api/analyze", "GET /api/products", "POST /api/classify", "GET /metrics", "GET /health"],
+    })
 
-        print(f"[DATABASE] No existing analysis found, starting scrape...", flush=True)
 
-        # (1) Scrape via scraper gRPC — inbound-only service
-        try:
-            product_name, reviews, feature_bullets,total_reviews,average_rating,asin = get_amazon_reviews(amazon_url)
-        except grpc.RpcError as e:
-            print(f"[SCRAPER ERROR] {e.code()} - {e.details()}", flush=True)
-            return render_template("index.html", result=None, top_products=top_products,
-                                   error="We couldn't fetch that product from Amazon. It may no longer be listed, or the scraper is unavailable. Please try again later.")
+# ---------------- JSON API (used by the React dashboard and the k6 load test) ----------------
 
-        if not reviews:
-            return render_template("index.html", result=None, top_products=top_products,
-                                   error=f"No Singapore reviews were found for \"{product_name or asin}\", so there's nothing to analyse.")
+@app.route("/api/analyze", methods=["POST"])
+def api_analyze():
+    body = request.get_json(silent=True) or {}
+    url = body.get("url", "")
+    if not url:
+        return jsonify({"error": "Request body must include a 'url' field."}), 400
+    try:
+        result, source = analyze_product(url)
+    except AnalysisError as e:
+        return jsonify({"error": e.message}), e.status
+    return jsonify({"source": source, "result": result})
 
-        # push_result contains counts; not strictly needed for UI
 
-        # (3) Score
-        authentic_reviews_score, relevance_score = score_reviews(reviews, feature_bullets)
-        recommendation_result = calculate_enhanced_recommendation(authentic_reviews_score,relevance_score,average_rating,len(reviews),total_reviews)
+@app.route("/api/products", methods=["GET"])
+def api_products():
+    """Recently analysed products (from the Redis cache), summarised for the dashboard."""
+    products = []
+    for p in get_recent_products():
+        rec = p.get("recommendation") or {}
+        products.append({
+            "url": p.get("url"),
+            "product_name": p.get("product_name"),
+            "authentic_reviews_score": p.get("authentic_reviews_score"),
+            "relevance_score": p.get("relevance_score"),
+            "average_rating": p.get("average_rating"),
+            "total_reviews": p.get("total_reviews"),
+            "review_count": len(p.get("reviews") or []),
+            "recommendation": rec.get("recommendation"),
+            "overall_score": rec.get("overall_score"),
+            "risk_level": (rec.get("risk_level") or {}).get("level"),
+        })
+    products.sort(key=lambda p: (p["product_name"] or "").lower())
+    return jsonify({"products": products})
 
-        result = {
-            "authentic_reviews_score": authentic_reviews_score,
-            "relevance_score": relevance_score,
-            "product_name": product_name,
-            "reviews": reviews,
-            "recommendation": recommendation_result,  # Add this
-            "total_reviews": total_reviews,           # Add this
-            "average_rating": average_rating         # Add this
-        }
-        # After building result dict
-        print(f"[DEBUG] Total reviews in result: {len(result['reviews'])}", flush=True)
-        print(f"[DEBUG] Sample review: {result['reviews'][0] if result['reviews'] else 'NONE'}", flush=True)
-        print(f"[DEBUG] ASIN: {asin}", flush=True)
-        db_result = save_analysis_to_db(asin,amazon_url, feature_bullets, result)
-        if db_result["success"]:
-            print(f"[SUCCESS] Saved {db_result['reviews_saved']} reviews to database")
-        else:
-            print(f"[WARNING] Database save failed: {db_result.get('error')}")
-        cache_result(amazon_url, result)
-        return render_template("index.html", result=result)
 
-    return render_template("index.html", result=None,top_products=top_products)
+@app.route("/api/classify", methods=["POST"])
+def api_classify():
+    """Classify a single pasted review with the BERT service."""
+    body = request.get_json(silent=True) or {}
+    text = (body.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Request body must include a non-empty 'text' field."}), 400
+    if len(text) > 5000:
+        return jsonify({"error": "Review text must be 5,000 characters or fewer."}), 400
+    try:
+        with ch_review() as channel, track_grpc("review-classifier", "ClassifyReview"):
+            stub = review_classifier_pb2_grpc.ReviewClassifierStub(channel)
+            resp = stub.ClassifyReview(review_classifier_pb2.ReviewRequest(review_text=text), timeout=30)
+    except grpc.RpcError as e:
+        print(f"[CLASSIFIER ERROR] {e.code()} - {e.details()}", flush=True)
+        return jsonify({"error": "The review classifier is unavailable. Please try again later."}), 502
+    return jsonify({"classification": resp.classification, "confidence": round(resp.confidence, 4)})
+
 
 def cache_result(amazon_url, result):
     """Best-effort cache write; Redis being down shouldn't break the response."""
@@ -130,7 +205,7 @@ def cache_result(amazon_url, result):
 
 def get_amazon_reviews(url: str):
     """Call ScraperService.ScrapeAndStore (which now only scrapes) and return product_name, reviews, feature_bullets."""
-    with ch_scraper() as channel:
+    with ch_scraper() as channel, track_grpc("scraper", "ScrapeAndStore"):
         stub = scraper_pb2_grpc.ScraperServiceStub(channel)
         resp = stub.ScrapeAndStore(scraper_pb2.ScrapeRequest(url=url))
         # Map to plain dicts for local processing
@@ -368,7 +443,7 @@ def save_analysis_to_db(asin, amazon_url, feature_bullets, result):
 
 def classify_fake_review(review_text: str) -> str:
     try:
-        with ch_review() as channel:
+        with ch_review() as channel, track_grpc("review-classifier", "ClassifyReview"):
             stub = review_classifier_pb2_grpc.ReviewClassifierStub(channel)
             resp = stub.ClassifyReview(review_classifier_pb2.ReviewRequest(review_text=review_text))
             return resp.classification
@@ -378,7 +453,7 @@ def classify_fake_review(review_text: str) -> str:
 
 def calculate_relevance_score(review_text, feature_bullets):
     try:
-        with ch_relevance() as channel:
+        with ch_relevance() as channel, track_grpc("relevance-scorer", "CalculateRelevance"):
             stub = relevance_scorer_pb2_grpc.RelevanceScorerStub(channel)
             resp = stub.CalculateRelevance(relevance_scorer_pb2.RelevanceRequest(review_text=review_text, feature_bullets=feature_bullets))
             return resp.relevance_score
