@@ -52,13 +52,12 @@ export default function () {
   console.log(`[User ${__VU}] Submitting analysis...`);
   const startTime = Date.now();
   
-  const formData = { amazon_url: productUrl };
   const params = {
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/json' },
     timeout: '120s',
   };
   
-  const analysis = http.post(`${BASE_URL}/`, formData, params);
+  const analysis = http.post(`${BASE_URL}/api/analyze`, JSON.stringify({ url: productUrl }), params);
   const duration = Date.now() - startTime;
   analysisTime.add(duration);
   
